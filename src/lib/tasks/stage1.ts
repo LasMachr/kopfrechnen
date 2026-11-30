@@ -334,8 +334,10 @@ const items18: ItemDef[] = [
       x = t * 10 + u;
       y = t * 10 + ((11 - u) % 10 || 1);
       if (u + (y % 10) === 10) y++;
+      if (y === x) y++; // sonst entsteht ein Quadrat statt eines Produkts
     } else {
-      x = rng.int(3, 8) * 10 + rng.pick([4, 6]);
+      // nicht 41 bis 59: dort passt der Trick „Quadrate um 50“
+      x = rng.pick([3, 6, 7, 8]) * 10 + rng.pick([4, 6]);
       y = x;
     }
     const s = splitSecond(x, y);
@@ -436,7 +438,7 @@ const items1B: ItemDef[] = [
     do {
       x = dec(rng.int(11, 99), 1);
       y = rng.chance(mixedPlaces) ? dec(rng.int(101, 899), 2) : dec(rng.int(11, 99), 1);
-    } while (x.d === 1 || y.d === 1);
+    } while (x.d === 1 || y.d === 1 || x.n * y.d === y.n * x.d);
     const plus = rng.chance(0.5);
     let a = x,
       b = y;

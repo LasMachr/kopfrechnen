@@ -15,7 +15,10 @@ const money = (x: Rational) => `${fmt(x)} €`;
 
 const items33: ItemDef[] = [
   sub('3.3', 'aufteilen', 'Im Verhältnis aufteilen', '3.3-verhaeltnis', 0, (rng, tier) => {
-    const parts = tier === 0 ? [rng.int(1, 4), rng.int(2, 5)] : [rng.int(1, 3), rng.int(2, 5), rng.int(3, 7)];
+    let parts: number[];
+    // Der größte Teil muss eindeutig sein, sonst ist „Größter Anteil?“ unklar (z. B. 3 : 3)
+    do parts = tier === 0 ? [rng.int(1, 4), rng.int(2, 5)] : [rng.int(1, 3), rng.int(2, 5), rng.int(3, 7)];
+    while (tier < 2 && parts.filter((x) => x === Math.max(...parts)).length > 1);
     const sum = parts.reduce((a, b) => a + b, 0);
     const unit = tier === 2 ? rng.int(2, 9) * 1000 : rng.int(2, 12) * (tier === 0 ? 10 : 100);
     const total = sum * unit;
@@ -47,8 +50,8 @@ const items33: ItemDef[] = [
     let a: number, t: number, b: number;
     do {
       a = rng.int(2, tier === 0 ? 6 : 9);
-      t = rng.int(2, tier === 0 ? 12 : 24);
-      b = rng.int(2, 12);
+      t = rng.int(2, tier === 0 ? 12 : tier === 1 ? 24 : 40);
+      b = rng.int(2, tier === 2 ? 20 : 12);
     } while (b === a || (a * t) % b !== 0);
     const total = a * t;
     const res = total / b;
@@ -142,7 +145,7 @@ const items34: ItemDef[] = [
     let xs: number[], rule: string;
     if (tier === 0) {
       const d = rng.int(3, 15) * (rng.chance(0.25) ? -1 : 1);
-      xs = series(rng.int(d < 0 ? 60 : 2, d < 0 ? 99 : 30), 6, (x) => x + d);
+      xs = series(rng.int(d < 0 ? Math.max(60, 5 * -d + 1) : 2, d < 0 ? 99 : 30), 6, (x) => x + d);
       rule = `immer ${d > 0 ? '+' : MINUS}${Math.abs(d)}`;
     } else if (tier === 1) {
       const d0 = rng.int(1, 5);
@@ -192,7 +195,10 @@ const items34: ItemDef[] = [
       rule = `Quadratzahlen: ${s}², ${s + 1}², …`;
     } else if (kind === 1) {
       const primes = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43];
-      const s = rng.int(0, primes.length - 6);
+      // nicht ab 11: 11, 13, 17, 19, 23 ginge auch als „abwechselnd +2, +4“ weiter (25)
+      let s: number;
+      do s = rng.int(0, primes.length - 6);
+      while (s === 4);
       xs = primes.slice(s, s + 6);
       rule = 'Primzahlen der Reihe nach';
     } else {
@@ -224,12 +230,22 @@ const items32: ItemDef[] = [
     if (right) why = `Endziffer ${(a % 10) * (b % 10) % 10}, Überschlag und Neunerprobe passen. ${a} ${M} ${b} = ${p}`;
     else {
       // leicht: Endziffer falsch; mittel: Überschlag zeigt es; schwer: nur die Neunerprobe
-      const kind = tier === 0 ? 0 : tier === 1 ? rng.int(0, 1) : 2;
+      let kind = tier === 0 ? 0 : tier === 1 ? rng.int(0, 1) : 2;
+      const est = Math.round(a / 10) * 10 * Math.round(b / 10) * 10;
+      let far = 0;
+      if (kind === 1) {
+        // Die falsche Zahl muss deutlich weiter vom Überschlag weg liegen als das echte Ergebnis, sonst lügt die Begründung.
+        for (let i = 0; i < 20 && !far; i++) {
+          const c = p + rng.pick([1, -1]) * rng.int(3, 6) * 100;
+          if (c > 0 && Math.abs(c - est) >= Math.abs(p - est) + 250) far = c;
+        }
+        if (!far) kind = 0;
+      }
       if (kind === 0) {
         claim = p + rng.pick([1, 2, 3, -1, -2, -3]);
         why = `Endziffer: ${a % 10} ${M} ${b % 10} endet auf ${(a % 10) * (b % 10) % 10}, nicht auf ${Math.abs(claim) % 10}`;
       } else if (kind === 1) {
-        claim = p + rng.pick([1, -1]) * rng.int(3, 6) * 100;
+        claim = far;
         const ra = Math.round(a / 10) * 10;
         const rb = Math.round(b / 10) * 10;
         why = `Überschlag: ${ra} ${M} ${rb} = ${ra * rb}, ${claim} liegt zu weit weg (genau ${p})`;
@@ -417,9 +433,17 @@ const items45: ItemDef[] = [
     });
   }),
   sub('4.5', 'muenze', 'Mindestens einmal', '4.5-und-oder', 2, (rng) => {
-    const k = rng.int(2, 4);
+    if (rng.chance(0.3)) {
+      // Würfel: mindestens eine Sechs
+      const k = rng.int(2, 3);
+      const none = r(5 ** k, 6 ** k);
+      const res = rsub(r(1), none);
+      return base('4.5', '4.5.muenze', `${k}-mal würfeln: mindestens eine Sechs?`, res, [`Gegenteil: keine Sechs = (5/6)^${k} = ${frac(none)}`, `1 ${MINUS} ${frac(none)} = ${frac(res)}`], [part('keine Sechs (Zähler)', 5 ** k), part('Wahrscheinlichkeit', res)], { ...opts, answerText: frac(res) });
+    }
+    const k = rng.int(2, 5);
+    const side = rng.pick(['Kopf', 'Zahl']);
     const res = rsub(r(1), r(1, 2 ** k));
-    return base('4.5', '4.5.muenze', `${k}-mal eine Münze werfen: mindestens einmal Kopf?`, res, [`Gegenteil: nie Kopf = (1/2)^${k} = 1/${2 ** k}`, `1 ${MINUS} 1/${2 ** k} = ${frac(res)}`], [part('nie Kopf (Nenner)', 2 ** k), part('Wahrscheinlichkeit', res)], { ...opts, answerText: frac(res) });
+    return base('4.5', '4.5.muenze', `${k}-mal eine Münze werfen: mindestens einmal ${side}?`, res, [`Gegenteil: nie ${side} = (1/2)^${k} = 1/${2 ** k}`, `1 ${MINUS} 1/${2 ** k} = ${frac(res)}`], [part(`nie ${side} (Nenner)`, 2 ** k), part('Wahrscheinlichkeit', res)], { ...opts, answerText: frac(res) });
   })
 ];
 
@@ -427,9 +451,10 @@ const items45: ItemDef[] = [
 
 const items28: ItemDef[] = [
   sub('2.8', 'zinseszins', 'Zinseszins', '2.8-zinseszins', 0, (rng, tier) => {
-    const amount = tier === 0 ? rng.pick([100, 1000, 10000]) : rng.int(1, 50) * 100;
-    const p = tier === 0 ? rng.pick([10, 20]) : rng.pick([2, 3, 4, 5, 6, 8, 10, 15, 20]);
     const n = tier === 2 ? rng.pick([2, 3]) : 2;
+    // Bei 3 Jahren nur 10 % oder 20 % auf volle Tausender, damit der Endbetrag höchstens Cent hat
+    const amount = tier === 0 ? rng.pick([100, 1000, 10000]) : n === 3 ? rng.int(1, 9) * 1000 : rng.int(1, 50) * 100;
+    const p = tier === 0 || n === 3 ? rng.pick([10, 20]) : rng.pick([2, 3, 4, 5, 6, 8, 10, 15, 20]);
     const f = r(100 + p, 100);
     let v = r(amount);
     const steps: string[] = [];
@@ -517,16 +542,28 @@ const items35: ItemDef[] = [
     const k = rng.int(1, 3);
     const buyers = r(pop * share, 100);
     const perYear = mul(buyers, r(k * thing[1]));
-    const res = div(perYear, r(1000)); // in Mrd.
+    // unter 1 Mrd. in Mio. fragen, sonst wäre die Antwort fast 0
+    const inMio = toNumber(perYear) < 1000;
+    const unit = inMio ? 'Mio.' : 'Mrd.';
+    const res = inMio ? perYear : div(perYear, r(1000));
+    const shown = fmt(roundSig(res, 2));
     const label = thing[0].replace('{n}', String(k)).replace('(n)', k > 1 ? 'n' : '').replace('(e)', k > 1 ? 'e' : '');
-    return base('3.5', '3.5.menge', `${pop} Mio. Menschen, ${share} % ${label}. ${thing[2]} pro Jahr in Mrd.?`, res, [`${share} % von ${pop} Mio. = ${fmt(buyers)} Mio.`, `${fmt(buyers)} Mio. ${M} ${k} ${M} ${thing[1]} ≈ ${fmt(roundTo(res, 2))} Mrd.`, thing[1] === 365 ? '365 ≈ 400 macht das Überschlagen leichter (dann etwas abziehen)' : 'Einheiten mitschreiben, dann Nullen zählen'], [part('Menschen in Mio.', buyers), part('Mrd. pro Jahr', res)], {
+    return base('3.5', '3.5.menge', `${pop} Mio. Menschen, ${share} % ${label}. ${thing[2]} pro Jahr in ${unit}?`, res, [`${share} % von ${pop} Mio. = ${fmt(buyers)} Mio.`, `${fmt(buyers)} Mio. ${M} ${k} ${M} ${thing[1]} ≈ ${shown} ${unit}`, thing[1] === 365 ? '365 ≈ 400 macht das Überschlagen leichter (dann etwas abziehen)' : 'Einheiten mitschreiben, dann Nullen zählen'], [part('Menschen in Mio.', buyers), part(`${unit} pro Jahr`, res)], {
       kind: 'estimate',
-      answerText: `≈ ${fmt(roundTo(res, 2))} Mrd.`,
-      note: 'in Mrd., ungefähr',
+      answerText: `≈ ${shown} ${unit}`,
+      note: `in ${unit}, ungefähr`,
       timeLimitMs: 60000
     });
   })
 ];
+
+/** auf n gültige Ziffern runden (als Bruch) */
+function roundSig(x: Rational, n: number): Rational {
+  const v = toNumber(x);
+  if (v === 0) return x;
+  const places = Math.max(0, n - 1 - Math.floor(Math.log10(Math.abs(v))));
+  return roundTo(x, places);
+}
 
 // ---------- 4.6 Wirtschaftsrechnen ----------
 
@@ -535,10 +572,12 @@ const items46: ItemDef[] = [
     const price = tier === 0 ? rng.pick([5, 10, 20, 25, 50]) : rng.int(6, 49);
     const n = tier === 0 ? rng.pick([100, 200, 500, 1000]) : rng.int(2, 40) * 100;
     const revenue = price * n;
-    const cost = Math.round((revenue * rng.int(tier === 2 ? 70 : 50, tier === 2 ? 120 : 95)) / 100 / 100) * 100;
+    let cost: number;
+    do cost = Math.round((revenue * rng.int(tier === 2 ? 70 : 50, tier === 2 ? 120 : 95)) / 100 / 100) * 100;
+    while (tier === 2 ? cost === revenue : cost >= revenue);
     const profit = revenue - cost;
     return base('4.6', '4.6.gewinn', `Preis ${price} €, ${fmt(n)} Stück verkauft, Kosten ${fmt(cost)} €. Gewinn?`, profit, [`Umsatz = ${price} ${M} ${fmt(n)} = ${fmt(revenue)} €`, `Gewinn = ${fmt(revenue)} ${MINUS} ${fmt(cost)} = ${fmt(profit)} €`], [part('Umsatz', revenue), part('Gewinn', profit)], {
-      note: profit < 0 ? 'in €, Verlust mit Minus' : 'in €',
+      note: tier === 2 ? 'in €, Verlust mit Minus' : 'in €',
       needsMinus: true
     });
   }, T3),
