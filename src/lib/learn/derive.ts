@@ -68,7 +68,8 @@ function newLevelState(id: string): LevelState {
     days: [],
     practiced: false,
     everPracticed: false,
-    pwindow: []
+    pwindow: [],
+    studied: false
   };
 }
 
@@ -193,6 +194,8 @@ export function applyAttempt(a: Attempt, items: Map<string, ItemState>, levels: 
   const today = dayKey(a.ts);
   const def = itemByKey.get(a.itemKey)!;
   ls.started = true;
+  // Gelernt wird in der Kapitelrunde. Ältere Runden ohne Modus haben Neues ebenfalls der Reihe nach eingeführt.
+  if (a.mode !== 'mixed') ls.studied = true;
   st.lastSeen = a.ts;
 
   if (st.box === 0) {

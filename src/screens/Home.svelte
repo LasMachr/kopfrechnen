@@ -3,7 +3,7 @@
   import { app } from '../lib/app.svelte';
   import { CHAPTERS, chapterById } from '../lib/chapters';
   import type { Chapter } from '../lib/chapters';
-  import { currentSection } from '../lib/learn/round';
+  import { currentSection, learnedLevels } from '../lib/learn/round';
   import { chapterDone, chapterStarted, needsReview, recommend, sectionStatus, sureShare } from '../lib/progress';
   import { daysSinceBackup } from '../lib/store/backup';
   import { levelById } from '../lib/tasks';
@@ -24,7 +24,8 @@
 
   const d = $derived(app.derived!);
   const rec = $derived(recommend(d, Date.now(), app.lastChapter));
-  const anyIntroduced = $derived([...d.items.values()].some((s) => s.box > 0));
+  // Die Mischrunde wiederholt nur, was schon in einer Kapitelrunde gelernt wurde.
+  const anyLearned = $derived(learnedLevels(d).size > 0);
   const resumeLabel = $derived.by(() => {
     const m = app.resumable?.mode;
     return m?.kind === 'chapter' ? (chapterById.get(m.chapter)?.name ?? '') : 'Mischrunde';
@@ -91,7 +92,7 @@
       {/if}
     {/if}
     <div class="gap"></div>
-    {#if anyIntroduced}
+    {#if anyLearned}
       <button class="btn" onclick={onmixed}>Mischrunde · {rec.dueTotal} fällig</button>
     {/if}
 

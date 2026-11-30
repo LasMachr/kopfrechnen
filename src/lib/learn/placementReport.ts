@@ -92,7 +92,7 @@ export function buildPlacementReport(p: Placement, attempts: Attempt[], derived:
   const focus: string[] = [];
   const now = Date.now();
   const due = [...derived.items.values()].filter((s) => itemByKey.has(s.key) && isDue(s, now)).length;
-  if (due > 0) focus.push(`${due} Wiederholungen sind fällig. Die Mischrunde auf der Startseite nimmt sie zuerst dran.`);
+  if (due > 0) focus.push(`${due} Aufgaben kannst du schon. Sie kommen als Wiederholung, sobald du das jeweilige Kapitel übst.`);
   const next = nextChapter(derived);
   if (next) focus.push(`Als Nächstes empfohlen: Kapitel ${next.id}, ${next.name}. Alle Kapitel sind offen, du kannst auch woanders anfangen.`);
 

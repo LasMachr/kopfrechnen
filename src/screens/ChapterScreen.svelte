@@ -92,7 +92,7 @@
         {#if due}{due} Aufgabe{due === 1 ? '' : 'n'} aus diesem Kapitel {due === 1 ? 'ist' : 'sind'} fällig.{/if}
         Ein Abschnitt ist „Geübt“, wenn alles eingeführt ist und 85 % der letzten 20 Antworten stimmen. Dann öffnet der nächste. „Sitzt“ heißt: auch nach Tagen noch sicher.
       </p>
-      <button class="btn primary big" onclick={onstart}>5 Minuten üben</button>
+      <button class="btn primary big" onclick={onstart}>3 Minuten üben</button>
     {:else}
       {#if id === 1}
         <h2>Einmaleins-Raster</h2>

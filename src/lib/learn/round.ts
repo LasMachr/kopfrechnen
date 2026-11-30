@@ -7,7 +7,8 @@ import type { Level, Task } from '../tasks';
 import { applyAttempt, dayKey, fastThreshold, isDue, median } from './derive';
 import type { Attempt, Derived } from './types';
 
-export const ROUND_MS = 5 * 60 * 1000;
+/** Kurze Runden: lieber mehrere hintereinander als eine lange. */
+export const ROUND_MS = 3 * 60 * 1000;
 export const MAX_DUE_FOR_NEW = 30;
 export const INTRO_BLOCK = 8;
 export const TRICK_BLOCK = 5;
@@ -26,7 +27,7 @@ export interface CurrentTask {
   source: 'requeue' | 'intro' | 'due' | 'new' | 'practice' | 'mastered' | 'extra';
 }
 
-/** Kapitelrunde: nur Aufgaben aus einem Kapitel, Neues aus dem aktuellen Abschnitt. Mischrunde: nur schon Eingeführtes aus allen Kapiteln. */
+/** Kapitelrunde: nur Aufgaben aus einem Kapitel, Neues aus dem aktuellen Abschnitt. Mischrunde: nur Wiederholung aus Abschnitten, die schon in einer Kapitelrunde gelernt wurden. */
 export type RoundMode = { kind: 'chapter'; chapter: number } | { kind: 'mixed' };
 
 /** Alles, was zu einer laufenden Runde gehört. Reines JSON, damit es nach jeder Antwort gespeichert werden kann. */
@@ -94,19 +95,24 @@ export interface RoundOptions {
   mode?: RoundMode;
 }
 
-/** Level-IDs, aus denen eine Runde Aufgaben nimmt (null = alle). */
-export function levelsOfMode(mode: RoundMode | undefined): Set<string> | null {
-  if (mode?.kind !== 'chapter') return null;
+/** Abschnitte, die schon in einer Kapitelrunde gelernt wurden. Nur aus ihnen schöpft die Mischrunde. */
+export function learnedLevels(derived: Derived): Set<string> {
+  return new Set([...derived.levels.values()].filter((l) => l.studied).map((l) => l.id));
+}
+
+/** Level-IDs, aus denen eine Runde Aufgaben nimmt: das Kapitel oder, in der Mischrunde, alles schon Gelernte. */
+export function levelsOfMode(mode: RoundMode | undefined, derived: Derived): Set<string> {
+  if (mode?.kind !== 'chapter') return learnedLevels(derived);
   return new Set(chapterById.get(mode.chapter)?.sections ?? []);
 }
 
-/** Fällige Aufgaben (Fakten und Rechenwege), optional nur in einem Kapitel. */
+/** Fällige Aufgaben (Fakten und Rechenwege) in einem Kapitel oder, ohne Kapitel, in allem schon Gelernten. */
 export function dueKeys(derived: Derived, now: number, chapter?: number): string[] {
-  const allowed = chapter ? new Set(chapterById.get(chapter)?.sections ?? []) : null;
+  const allowed = levelsOfMode(chapter ? { kind: 'chapter', chapter } : undefined, derived);
   return [...derived.items.values()]
     .filter((s) => {
       const def = itemByKey.get(s.key)!;
-      return !!def && isDue(s, now) && (!allowed || allowed.has(s.key.slice(0, 3)));
+      return !!def && isDue(s, now) && allowed.has(s.key.slice(0, 3));
     })
     .map((s) => s.key);
 }
@@ -129,10 +135,8 @@ export function currentSection(derived: Derived, chapter: number): string | null
 }
 
 export function newRoundData(derived: Derived, now: number, roundsToday: number, rng: Rng, opts: RoundOptions = {}): RoundData {
-  const allowed = levelsOfMode(opts.mode);
-  const due = [...derived.items.values()].filter(
-    (s) => isDue(s, now) && (!allowed || allowed.has(s.key.slice(0, 3)))
-  );
+  const allowed = levelsOfMode(opts.mode, derived);
+  const due = [...derived.items.values()].filter((s) => isDue(s, now) && allowed.has(s.key.slice(0, 3)));
   if (roundsToday >= 1) due.sort((a, b) => a.lastSeen - b.lastSeen);
   else due.sort((a, b) => a.box - b.box || a.due - b.due);
   const boxesBefore: Record<string, number> = {};
@@ -189,8 +193,8 @@ export class Round {
     private rng: Rng
   ) {}
 
-  private get allowed(): Set<string> | null {
-    return levelsOfMode(this.data.mode);
+  private get allowed(): Set<string> {
+    return levelsOfMode(this.data.mode, this.derived);
   }
 
   private get mixed(): boolean {
@@ -198,8 +202,7 @@ export class Round {
   }
 
   private inMode(l: Level): boolean {
-    const a = this.allowed;
-    return !a || a.has(l.id);
+    return this.allowed.has(l.id);
   }
 
   get timeUp(): boolean {
@@ -314,7 +317,7 @@ export class Round {
       }
     }
     if (!keys.length) {
-      for (const st of this.derived.items.values()) if (st.box > 0 && (!this.allowed || this.allowed.has(st.key.slice(0, 3)))) keys.push(st.key);
+      for (const st of this.derived.items.values()) if (st.box > 0 && this.allowed.has(st.key.slice(0, 3))) keys.push(st.key);
     }
     // die schwächsten zuerst
     keys.sort((a, b) => this.derived.items.get(a)!.box - this.derived.items.get(b)!.box);
