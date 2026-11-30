@@ -27,11 +27,11 @@ export interface Requeue {
 export interface CurrentTask {
   task: Task;
   first: boolean;
-  source: 'requeue' | 'intro' | 'due' | 'new' | 'practice' | 'mastered' | 'extra';
+  source: 'requeue' | 'intro' | 'due' | 'new' | 'practice' | 'mastered' | 'extra' | 'mistake';
 }
 
 /** Kapitelrunde: nur Aufgaben aus einem Kapitel, Neues aus dem aktuellen Abschnitt. Mischrunde: nur Wiederholung aus Abschnitten, die schon in einer Kapitelrunde gelernt wurden. */
-export type RoundMode = { kind: 'chapter'; chapter: number } | { kind: 'mixed' };
+export type RoundMode = { kind: 'chapter'; chapter: number } | { kind: 'mixed' } | { kind: 'mistakes' };
 
 /** Alles, was zu einer laufenden Runde gehört. Reines JSON, damit es nach jeder Antwort gespeichert werden kann. */
 export interface RoundData {
@@ -71,6 +71,8 @@ export interface RoundData {
   current: CurrentTask | null;
   results: { key: string; levelId: string; correct: boolean; ms: number | null; first: boolean }[];
   boxesBefore: Record<string, number>;
+  /** zuletzt gestellte Aufgaben, damit sich nichts wörtlich wiederholt */
+  recentPrompts?: string[];
   /** Schwierigkeitsstufen bei Rundenbeginn (fehlt bei älteren Runden) */
   tiersBefore?: Record<string, number>;
   recentBefore: Record<string, number>;
@@ -105,17 +107,36 @@ export function learnedLevels(derived: Derived): Set<string> {
   return new Set([...derived.levels.values()].filter((l) => l.studied).map((l) => l.id));
 }
 
-/** Abschnitte der zuletzt gelernten Kapitel (in der Lernreihenfolge die letzten zwei angefangenen). */
+/** Abschnitte der zuletzt angefangenen zwei Kapitel. */
 export function recentLevels(derived: Derived): Set<string> {
-  const learned = learnedLevels(derived);
-  const chapters = CHAPTERS.filter((c) => c.sections.some((s) => learned.has(s))).slice(-RECENT_CHAPTERS);
+  const chapters = CHAPTERS.filter((c) => derived.chapters.get(c.id)?.startedAt != null)
+    .sort((a, b) => derived.chapters.get(b.id)!.startedAt! - derived.chapters.get(a.id)!.startedAt!)
+    .slice(0, RECENT_CHAPTERS);
   return new Set(chapters.flatMap((c) => c.sections));
 }
 
 /** Level-IDs, aus denen eine Runde Aufgaben nimmt: das Kapitel oder, in der Mischrunde, alles schon Gelernte. */
 export function levelsOfMode(mode: RoundMode | undefined, derived: Derived): Set<string> {
-  if (mode?.kind !== 'chapter') return learnedLevels(derived);
-  return new Set(chapterById.get(mode.chapter)?.sections ?? []);
+  if (mode?.kind === 'chapter') return new Set(chapterById.get(mode.chapter)?.sections ?? []);
+  if (mode?.kind === 'mistakes') return new Set(LEVELS.map((l) => l.id));
+  return learnedLevels(derived);
+}
+
+/** Darf diese Aufgabe in der Runde kommen? Mischrunde: nur schon einmal richtig Gelöstes. Fehler-Runde: nur der Fehler-Ordner. */
+export function itemAllowed(derived: Derived, mode: RoundMode | undefined, key: string): boolean {
+  const st = derived.items.get(key);
+  if (!st) return false;
+  if (mode?.kind === 'chapter') return true;
+  if (mode?.kind === 'mistakes') return st.mistake !== null;
+  return st.everCorrect;
+}
+
+/** Der Ordner „Falsche Antworten“, älteste zuerst. */
+export function mistakeKeys(derived: Derived): string[] {
+  return [...derived.items.values()]
+    .filter((s) => s.mistake && itemByKey.has(s.key))
+    .sort((a, b) => a.mistake!.ts - b.mistake!.ts)
+    .map((s) => s.key);
 }
 
 /** Fällige Aufgaben (Fakten und Rechenwege) in einem Kapitel oder, ohne Kapitel, in allem schon Gelernten. */
@@ -124,7 +145,7 @@ export function dueKeys(derived: Derived, now: number, chapter?: number): string
   return [...derived.items.values()]
     .filter((s) => {
       const def = itemByKey.get(s.key)!;
-      return !!def && isDue(s, now) && allowed.has(s.key.slice(0, 3));
+      return !!def && isDue(s, now) && allowed.has(s.key.slice(0, 3)) && (chapter !== undefined || s.everCorrect);
     })
     .map((s) => s.key);
 }
@@ -148,7 +169,10 @@ export function currentSection(derived: Derived, chapter: number): string | null
 
 export function newRoundData(derived: Derived, now: number, roundsToday: number, rng: Rng, opts: RoundOptions = {}): RoundData {
   const allowed = levelsOfMode(opts.mode, derived);
-  const due = [...derived.items.values()].filter((s) => isDue(s, now) && allowed.has(s.key.slice(0, 3)));
+  const due =
+    opts.mode?.kind === 'mistakes'
+      ? []
+      : [...derived.items.values()].filter((s) => isDue(s, now) && allowed.has(s.key.slice(0, 3)) && itemAllowed(derived, opts.mode, s.key));
   if (roundsToday >= 1) due.sort((a, b) => a.lastSeen - b.lastSeen);
   else due.sort((a, b) => a.box - b.box || a.due - b.due);
   const boxesBefore: Record<string, number> = {};
@@ -213,7 +237,15 @@ export class Round {
   }
 
   private get mixed(): boolean {
-    return this.data.mode?.kind !== 'chapter';
+    return !this.data.mode || this.data.mode.kind === 'mixed';
+  }
+
+  private get mistakes(): boolean {
+    return this.data.mode?.kind === 'mistakes';
+  }
+
+  private ok(key: string): boolean {
+    return itemAllowed(this.derived, this.data.mode, key);
   }
 
   private inMode(l: Level): boolean {
@@ -259,11 +291,13 @@ export class Round {
       return this.serve(key, false, 'intro');
     }
 
+    if (this.mistakes) return this.nextMistake();
+
     // 3. Gelegentlich eine Aufgabe aus gemeisterten Leveln
     const mastered = LEVELS.filter((l) => this.inMode(l) && this.derived.levels.get(l.id)!.mastered);
     if (mastered.length && d.masteredDone < d.masteredTarget && d.taskIndex >= 3 && this.rng.chance(0.12)) {
       const level = this.rng.pick(mastered);
-      const introduced = level.items.filter((it) => (this.derived.items.get(it.key)?.box ?? 0) > 0);
+      const introduced = level.items.filter((it) => (this.derived.items.get(it.key)?.box ?? 0) > 0 && this.ok(it.key));
       if (introduced.length) {
         const it = this.rng.pick(introduced);
         d.masteredDone++;
@@ -308,6 +342,19 @@ export class Round {
     return { type: 'end' };
   }
 
+  /** Fehler-Runde: jede Aufgabe aus dem Ordner einmal, dann wieder von vorn, bis der Ordner leer ist. */
+  private nextMistake(): Step {
+    const d = this.data;
+    const folder = mistakeKeys(this.derived);
+    if (!folder.length) return { type: 'end' };
+    const served = d.servedOnce ?? [];
+    const last = d.results[d.results.length - 1]?.key;
+    const fresh = folder.filter((k) => !served.includes(k));
+    const pool = fresh.length ? fresh : folder.filter((k) => k !== last);
+    if (!pool.length) return folder.length ? this.serve(folder[0], false, 'mistake') : { type: 'end' };
+    return this.serve(pool[0], false, 'mistake');
+  }
+
   /**
    * Mischrunde: etwa 70 % aus den zuletzt gelernten zwei Kapiteln, der Rest aus älteren.
    * In jeder Gruppe zuerst Fälliges, dann Üben, dann freie Wiederholung. Ist eine Gruppe leer, kommt die andere dran.
@@ -341,7 +388,7 @@ export class Round {
       const ls = this.derived.levels.get(l.id)!;
       if (!this.inMode(l) || ls.mastered) continue;
       if (this.mixed && !(this.data.practicedBefore ?? []).includes(l.id)) continue;
-      for (const it of l.items) if (it.type === 'subtype' && this.derived.items.get(it.key)!.box > 0) keys.push(it.key);
+      for (const it of l.items) if (it.type === 'subtype' && this.derived.items.get(it.key)!.box > 0 && this.ok(it.key)) keys.push(it.key);
     }
     return keys;
   }
@@ -353,11 +400,11 @@ export class Round {
       if (!this.inMode(l)) continue;
       for (const it of l.items) {
         const st = this.derived.items.get(it.key)!;
-        if (st.box > 0 && st.box <= (ls.mastered ? 3 : 4) && filter(it.key)) keys.push(it.key);
+        if (st.box > 0 && st.box <= (ls.mastered ? 3 : 4) && filter(it.key) && this.ok(it.key)) keys.push(it.key);
       }
     }
     if (!keys.length) {
-      for (const st of this.derived.items.values()) if (st.box > 0 && this.allowed.has(st.key.slice(0, 3)) && filter(st.key)) keys.push(st.key);
+      for (const st of this.derived.items.values()) if (st.box > 0 && this.allowed.has(st.key.slice(0, 3)) && filter(st.key) && this.ok(st.key)) keys.push(st.key);
     }
     // die schwächsten zuerst
     keys.sort((a, b) => this.derived.items.get(a)!.box - this.derived.items.get(b)!.box);
@@ -437,7 +484,14 @@ export class Round {
       this.data.afterCard = { key, first, source };
       return { type: 'card', cardId: def.card };
     }
-    const task = def.make(this.rng, this.derived.items.get(key)?.tier ?? 0);
+    const tier = this.derived.items.get(key)?.tier ?? 0;
+    // Rechenwege: keine wörtlich gleiche Aufgabe zweimal in einer Runde (Fakten wiederholen sich absichtlich)
+    const recent = (this.data.recentPrompts ??= []);
+    const sig = (t: Task) => t.prompt + (t.table ? JSON.stringify(t.table.rows) : '');
+    let task = def.make(this.rng, tier);
+    for (let i = 0; def.type === 'subtype' && i < 12 && recent.includes(sig(task)); i++) task = def.make(this.rng, tier);
+    recent.push(sig(task));
+    if (recent.length > 60) recent.shift();
     if (first && !this.data.askedFirst.includes(key)) this.data.askedFirst.push(key);
     // Neu eingeführte Aufgaben zählen in dieser Runde nicht
     if (this.data.newThisRound.includes(key)) first = false;

@@ -20,7 +20,7 @@ export interface Attempt {
   /** erste Abfrage dieser Aufgabe in der Runde (keine Wiederholung, nicht gerade eingeführt). Für „Geübt“. Ältere Einträge haben das Feld nicht. */
   firstInRound?: boolean;
   /** Kapitel- oder Mischrunde, nur zur Auswertung */
-  mode?: 'chapter' | 'mixed';
+  mode?: 'chapter' | 'mixed' | 'mistakes';
 }
 
 export interface Placement {
@@ -47,6 +47,19 @@ export interface ItemState {
   tier: number;
   /** Antworten auf der aktuellen Stufe, für Auf- und Abstieg */
   tierLog: boolean[];
+  /** schon einmal richtig gelöst (nur dann kommt die Aufgabe in die Mischrunde) */
+  everCorrect: boolean;
+  /** im Ordner „Falsche Antworten“: die letzte falsche Antwort, bis die Aufgabe zweimal richtig war */
+  mistake: MistakeEntry | null;
+}
+
+export interface MistakeEntry {
+  ts: number;
+  prompt: string;
+  answer: string;
+  solution: string;
+  /** richtige Antworten seit dem Fehler */
+  fixes: number;
 }
 
 export interface WindowEntry {

@@ -52,7 +52,7 @@ export function median(xs: number[]): number | null {
 }
 
 export function newItemState(key: string): ItemState {
-  return { key, box: 0, due: 0, extraDue: [], lastPromoteDay: null, timesIn5: 0, lastSeen: 0, recent: [], tier: 0, tierLog: [] };
+  return { key, box: 0, due: 0, extraDue: [], lastPromoteDay: null, timesIn5: 0, lastSeen: 0, recent: [], tier: 0, tierLog: [], everCorrect: false, mistake: null };
 }
 
 function newLevelState(id: string): LevelState {
@@ -165,6 +165,8 @@ export function derive(attempts: Attempt[], placements: Placement[]): Derived {
         st.box = box;
         st.due = box >= 3 ? addDays(p.ts, intervalDays(box, 0)) : p.ts;
         st.lastSeen = p.ts;
+        // Im Einstufungstest richtig (oder als sicher eingestuft): zählt als schon einmal richtig gelöst
+        st.everCorrect = true;
         const ls = levels.get(levelOfKey(key));
         if (ls) ls.started = true;
       }
@@ -184,26 +186,39 @@ export function derive(attempts: Attempt[], placements: Placement[]): Derived {
   return { items, levels, chapters: chapterStates(levels), baselineMs, placementDone: placements.length > 0 };
 }
 
+/** So oft muss eine falsche Aufgabe richtig sein, bis sie den Fehler-Ordner verlässt. */
+export const MISTAKE_FIXES = 2;
+
 /** Mindestdauer, die ein Kapitel geübt wird, bevor das nächste öffnet. */
-export const CHAPTER_DAYS = 7;
+export const CHAPTER_DAYS = 4;
 
 /**
- * Kapitel der Reihe nach: Eins öffnet, wenn das vorige ganz „Geübt“ ist und vor mindestens 7 Tagen angefangen wurde.
+ * Pflicht-Kapitel der Reihe nach: Eins öffnet, wenn das vorige ganz „Geübt“ ist (gute Kenntnisse, nicht perfekt)
+ * und vor mindestens 4 Tagen angefangen wurde. Vertiefungen öffnen, sobald ihr Pflicht-Kapitel „Geübt“ ist.
  * Ein schon angefangenes Kapitel bleibt immer offen.
  */
 function chapterStates(levels: Map<string, LevelState>): Map<number, ChapterState> {
   const out = new Map<number, ChapterState>();
-  let prev: { done: boolean; startedAt: number | null } | null = null;
+  const info = new Map<number, { done: boolean; startedAt: number | null }>();
   for (const c of CHAPTERS) {
     const ls = c.sections.map((s) => levels.get(s)!);
     const starts = ls.map((l) => l.studiedSince).filter((t): t is number => t !== null);
-    const startedAt = starts.length ? Math.min(...starts) : null;
+    info.set(c.id, { done: ls.every((l) => l.everPracticed || l.everMastered), startedAt: starts.length ? Math.min(...starts) : null });
+  }
+  let prev: { done: boolean; startedAt: number | null } | null = null;
+  for (const c of CHAPTERS) {
+    const me = info.get(c.id)!;
+    const studied = c.sections.some((s) => levels.get(s)!.studied);
     let readyAt: number | null;
-    if (!prev) readyAt = 0;
-    else if (!prev.done) readyAt = null;
-    else readyAt = prev.startedAt === null ? 0 : addDays(prev.startedAt, CHAPTER_DAYS);
-    out.set(c.id, { studied: ls.some((l) => l.studied), startedAt, readyAt });
-    prev = { done: ls.every((l) => l.everPracticed || l.everMastered), startedAt };
+    if (c.optional) {
+      readyAt = c.opensAfter === undefined || info.get(c.opensAfter)?.done ? 0 : null;
+    } else {
+      if (!prev) readyAt = 0;
+      else if (!prev.done) readyAt = null;
+      else readyAt = prev.startedAt === null ? 0 : addDays(prev.startedAt, CHAPTER_DAYS);
+      prev = me;
+    }
+    out.set(c.id, { studied, startedAt: me.startedAt, readyAt });
   }
   return out;
 }
@@ -252,6 +267,16 @@ export function applyAttempt(a: Attempt, items: Map<string, ItemState>, levels: 
   if (ls.practiced) ls.everPracticed = true;
 
   if (def.tiers && (a.first || a.firstInRound)) updateTier(st, def.tiers, a.correct);
+
+  // Mischrunde und Fehler-Ordner. Runden der ersten Version (ohne Modus) zählen nicht.
+  if (a.mode) {
+    if (a.correct) {
+      st.everCorrect = true;
+      if (st.mistake && ++st.mistake.fixes >= MISTAKE_FIXES) st.mistake = null;
+    } else {
+      st.mistake = { ts: a.ts, prompt: a.prompt ?? def.label, answer: a.answer, solution: a.solution ?? '', fixes: 0 };
+    }
+  }
 
   if (!a.first) return;
 

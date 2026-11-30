@@ -149,6 +149,18 @@
     }
   }
 
+  function choose(i: number) {
+    if (locked || phase !== 'task') return;
+    input = String(i);
+    submit();
+  }
+
+  function shownAnswer(c: CurrentTask, raw: string): string {
+    if (!raw) return '–';
+    if (c.task.choices) return c.task.choices[Number(raw)] ?? raw;
+    return raw.replace('-', '−');
+  }
+
   function next() {
     if (locked) return;
     loadNext();
@@ -180,7 +192,7 @@
   const solution = (c: CurrentTask) => c.task.answerText ?? format(c.task.answer);
   const secs = (ms: number) => (ms / 1000).toLocaleString('de-DE', { maximumFractionDigits: 1, minimumFractionDigits: 1 });
   const levelName = (id: string) => levelById.get(id)?.name ?? id;
-  const modeLabel = $derived(roundMode.kind === 'chapter' ? (chapterById.get(roundMode.chapter)?.name ?? '') : 'Mischrunde');
+  const modeLabel = $derived(roundMode.kind === 'chapter' ? (chapterById.get(roundMode.chapter)?.name ?? '') : roundMode.kind === 'mistakes' ? 'Falsche Antworten' : 'Mischrunde');
   /** Neu offene Abschnitte, aber nicht der erste eines Kapitels (der ist immer offen) */
   const openedSections = $derived(summary ? summary.newlyUnlocked.filter((id) => chapterOfLevel.get(id)?.sections[0] !== id) : []);
 </script>
@@ -204,14 +216,22 @@
         {#if current.task.timeLimitMs && phase === 'task'}
           <div class="limit"><div class="limit-fill" style:width="{taskLeft * 100}%"></div></div>
         {/if}
-        <div class="prompt">{current.task.prompt}</div>
+        <div class="prompt" class:long={current.task.prompt.length > 18} class:verylong={current.task.prompt.length > 60}>{current.task.prompt}</div>
+        {#if current.task.table}
+          <table class="mini">
+            <thead><tr>{#each current.task.table.head as h}<th>{h}</th>{/each}</tr></thead>
+            <tbody>
+              {#each current.task.table.rows as row}<tr>{#each row as cell}<td>{cell}</td>{/each}</tr>{/each}
+            </tbody>
+          </table>
+        {/if}
         {#if current.task.note}<div class="note">{current.task.note}</div>{/if}
       </div>
 
       {#if phase === 'bad' && feedback}
         <div class="feedback scroll">
           <div class="compare">
-            <div><span class="muted">Deine Antwort</span><b class="bad">{lastAnswer ? lastAnswer.replace('-', '−') : '–'}</b></div>
+            <div><span class="muted">Deine Antwort</span><b class="bad">{shownAnswer(current, lastAnswer)}</b></div>
             <div><span class="muted">Richtig</span><b class="ok">{solution(current)}</b></div>
           </div>
           {#if feedback.hint}<div class="hint">{feedback.hint}</div>{/if}
@@ -234,9 +254,17 @@
         </div>
         <button class="btn primary" onclick={next}>Weiter</button>
       {:else}
-        <AnswerBox value={input} state={phase === 'ok' ? 'ok' : 'idle'} />
-        <div class="gap"></div>
-        <Keypad bind:value={input} showMinus={current.task.needsMinus} showFraction={current.task.needsFraction} disabled={locked} onsubmit={() => submit()} />
+        {#if current.task.choices}
+          <div class="choices">
+            {#each current.task.choices as choice, i}
+              <button class="btn big" class:chosen={phase === 'ok' && input === String(i)} disabled={locked} onclick={() => choose(i)}>{choice}</button>
+            {/each}
+          </div>
+        {:else}
+          <AnswerBox value={input} state={phase === 'ok' ? 'ok' : 'idle'} />
+          <div class="gap"></div>
+          <Keypad bind:value={input} showMinus={current.task.needsMinus} showFraction={current.task.needsFraction} disabled={locked} onsubmit={() => submit()} />
+        {/if}
       {/if}
     </div>
   {:else if phase === 'end' && summary}
@@ -332,6 +360,44 @@
     font-weight: 600;
     text-align: center;
     font-variant-numeric: tabular-nums;
+  }
+  .prompt.long {
+    font-size: clamp(1.3rem, 6vw, 1.7rem);
+    line-height: 1.3;
+    padding: 0 8px;
+  }
+  .prompt.verylong {
+    font-size: clamp(1.05rem, 4.6vw, 1.3rem);
+  }
+  .mini {
+    margin-top: 12px;
+    border-collapse: collapse;
+    font-variant-numeric: tabular-nums;
+    font-size: 1rem;
+  }
+  .mini th,
+  .mini td {
+    padding: 4px 12px;
+    border-bottom: 1px solid var(--surface-2);
+    text-align: right;
+  }
+  .mini th:first-child,
+  .mini td:first-child {
+    text-align: left;
+  }
+  .mini th {
+    color: var(--muted);
+    font-weight: 500;
+  }
+  .choices {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding-bottom: 12px;
+  }
+  .choices .chosen {
+    background: var(--ok-bg);
+    color: var(--ok);
   }
   .note {
     color: var(--muted);

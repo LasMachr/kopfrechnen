@@ -1,9 +1,9 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { app } from '../lib/app.svelte';
-  import { CHAPTERS, chapterById, chapterNumber } from '../lib/chapters';
+  import { CORE, OPTIONAL, chapterById, chapterNumber } from '../lib/chapters';
   import type { Chapter } from '../lib/chapters';
-  import { currentSection, learnedLevels } from '../lib/learn/round';
+  import { currentSection, learnedLevels, mistakeKeys } from '../lib/learn/round';
   import { chapterDone, chapterLock, chapterStarted, dayText, needsReview, recommend, sectionStatus, sureShare, upcomingChapter } from '../lib/progress';
   import { daysSinceBackup } from '../lib/store/backup';
   import { levelById } from '../lib/tasks';
@@ -13,13 +13,15 @@
     onmixed,
     onresume,
     onopen,
-    onprogress
+    onprogress,
+    onmistakes
   }: {
     onchapter: (id: number) => void;
     onmixed: () => void;
     onresume: () => void;
     onopen: (id: number) => void;
     onprogress: () => void;
+    onmistakes: () => void;
   } = $props();
 
   const d = $derived(app.derived!);
@@ -27,9 +29,10 @@
   const upcoming = $derived(upcomingChapter(d));
   // Die Mischrunde wiederholt nur, was schon in einer Kapitelrunde gelernt wurde.
   const anyLearned = $derived(learnedLevels(d).size > 0);
+  const mistakeCount = $derived(mistakeKeys(d).length);
   const resumeLabel = $derived.by(() => {
     const m = app.resumable?.mode;
-    return m?.kind === 'chapter' ? (chapterById.get(m.chapter)?.name ?? '') : 'Mischrunde';
+    return m?.kind === 'chapter' ? (chapterById.get(m.chapter)?.name ?? '') : m?.kind === 'mistakes' ? 'Falsche Antworten' : 'Mischrunde';
   });
 
   let backupReminder = $state(false);
@@ -100,10 +103,14 @@
     {#if anyLearned}
       <button class="btn" onclick={onmixed}>Mischrunde · {rec.dueTotal} fällig</button>
     {/if}
+    {#if mistakeCount}
+      <div class="gap"></div>
+      <button class="btn" onclick={onmistakes}>Falsche Antworten · {mistakeCount}</button>
+    {/if}
 
-    <h2>Kapitel</h2>
+    {#snippet chapterList(list: Chapter[])}
     <div class="chapters">
-      {#each CHAPTERS as c}
+      {#each list as c}
         {@const share = sureShare(d, c.sections)}
         {@const weak = c.sections.some((s) => needsReview(d, s))}
         {@const isNext = !rec.mixed && rec.chapter?.id === c.id}
@@ -119,6 +126,13 @@
         </button>
       {/each}
     </div>
+    {/snippet}
+
+    <h2>Kapitel</h2>
+    {@render chapterList(CORE)}
+    <h2>Vertiefung (freiwillig)</h2>
+    <p class="muted small">Für mehr Tempo und Tiefe. Blockiert die Kapitel oben nicht.</p>
+    {@render chapterList(OPTIONAL)}
 
     <button class="link footer" onclick={onprogress}>Fortschritt & Backup</button>
     {#if backupReminder}

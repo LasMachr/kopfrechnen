@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { chapterOpen, DAY, derive, updateTier } from '../src/lib/learn/derive';
 import { newItemState } from '../src/lib/learn/derive';
-import { newRoundData, recentLevels, Round } from '../src/lib/learn/round';
+import { mistakeKeys, newRoundData, recentLevels, Round } from '../src/lib/learn/round';
 import type { Attempt } from '../src/lib/learn/types';
 import { CHAPTERS } from '../src/lib/chapters';
 import { recommend, upcomingChapter } from '../src/lib/progress';
@@ -44,7 +44,7 @@ describe('Kapitel der Reihe nach', () => {
     expect(recommend(d, T0, null).chapter!.id).toBe(2);
   });
 
-  it('das nächste Kapitel öffnet erst, wenn das vorige geübt ist und 7 Tage vergangen sind', () => {
+  it('das nächste Kapitel öffnet erst, wenn das vorige geübt ist und 4 Tage vergangen sind', () => {
     const d = derive(practice('1.A', T0), []);
     expect(d.levels.get('1.A')!.everPracticed).toBe(true);
     expect(chapterOpen(d, 1, T0 + 3 * DAY)).toBe(false);
@@ -52,13 +52,13 @@ describe('Kapitel der Reihe nach', () => {
     // Kapitel ist geübt, das nächste noch zu: „Weiter“ führt in die Mischrunde
     const rec = recommend(d, T0 + 3 * DAY, 2);
     expect(rec.chapter).toBeNull();
-    expect(chapterOpen(d, 1, T0 + 7 * DAY)).toBe(true);
-    expect(recommend(d, T0 + 7 * DAY, 2).chapter!.id).toBe(1);
+    expect(chapterOpen(d, 1, T0 + 4 * DAY)).toBe(true);
+    expect(recommend(d, T0 + 4 * DAY, 2).chapter!.id).toBe(1);
     // übernächstes Kapitel bleibt zu
     expect(chapterOpen(d, 3, T0 + 30 * DAY)).toBe(false);
   });
 
-  it('nach 7 Tagen ohne „Geübt“ bleibt das nächste Kapitel zu', () => {
+  it('ohne „Geübt“ bleibt das nächste Kapitel zu', () => {
     const d = derive([att({ ts: T0 })], []);
     expect(chapterOpen(d, 1, T0 + 10 * DAY)).toBe(false);
   });
@@ -146,5 +146,80 @@ describe('Mischrunde', () => {
     const share = fromRecent / total;
     expect(share).toBeGreaterThan(0.6);
     expect(share).toBeLessThan(0.8);
+  });
+});
+
+describe('Vertiefung', () => {
+  it('freiwillige Kapitel öffnen nach ihrem Pflicht-Kapitel und blockieren nichts', () => {
+    const attempts = [...practice('1.A', T0), ...practice('1.1', T0 + 5 * DAY)];
+    const d = derive(attempts, []);
+    // Großes Einmaleins (7) öffnet, sobald das kleine Einmaleins geübt ist, ohne Wartezeit
+    expect(chapterOpen(d, 7, T0 + 5 * DAY + DAY / 2)).toBe(true);
+    // Malnehmen im Kopf (3) öffnet 4 Tage nach dem Start des kleinen Einmaleins, ohne Kapitel 7
+    expect(chapterOpen(d, 3, T0 + 9 * DAY)).toBe(true);
+    expect(CHAPTERS.filter((c) => !c.optional).map((c) => c.name)).toContain('Wirtschaftsrechnen');
+  });
+});
+
+describe('Mischrunde und Fehler-Ordner', () => {
+  it('in die Mischrunde kommt nur, was schon einmal richtig war', () => {
+    const attempts = [att({ itemKey: '1.A.plus', correct: true, ts: T0 }), att({ itemKey: '1.A.minus', correct: false, answer: '12', prompt: '52 − 38', solution: '14', ts: T0 + 1 })];
+    const d = derive(attempts, []);
+    expect(d.items.get('1.A.plus')!.everCorrect).toBe(true);
+    expect(d.items.get('1.A.minus')!.everCorrect).toBe(false);
+    const rng = createRng(2);
+    const r = new Round(newRoundData(d, T0 + 2 * DAY, 0, rng, { mode: { kind: 'mixed' }, seenCards: ['1.A-plus', '1.A-minus'] }), d, rng);
+    for (let i = 0; i < 15; i++) {
+      const step = r.next();
+      if (step.type !== 'task') break;
+      expect(step.current.task.itemKey).toBe('1.A.plus');
+      r.answer(format(step.current.task.answer, { group: false }), 2000, false, T0 + 2 * DAY + i * 5000);
+    }
+  });
+
+  it('falsche Antworten landen im Ordner und gehen nach zwei richtigen wieder raus', () => {
+    const wrong = att({ itemKey: '1.A.minus', correct: false, answer: '12', prompt: '52 − 38', solution: '14', ts: T0 });
+    let d = derive([wrong], []);
+    expect(mistakeKeys(d)).toEqual(['1.A.minus']);
+    expect(d.items.get('1.A.minus')!.mistake!.prompt).toBe('52 − 38');
+    d = derive([wrong, att({ itemKey: '1.A.minus', ts: T0 + 1 })], []);
+    expect(mistakeKeys(d)).toEqual(['1.A.minus']);
+    d = derive([wrong, att({ itemKey: '1.A.minus', ts: T0 + 1 }), att({ itemKey: '1.A.minus', ts: T0 + 2 })], []);
+    expect(mistakeKeys(d)).toEqual([]);
+  });
+
+  it('die Fehler-Runde übt nur den Ordner und endet, wenn er leer ist', () => {
+    const attempts = [att({ itemKey: '1.A.plus', ts: T0 }), att({ itemKey: '1.A.minus', correct: false, answer: '1', ts: T0 + 1 })];
+    const rng = createRng(6);
+    const d = derive(attempts, []);
+    const r = new Round(newRoundData(d, T0 + DAY, 0, rng, { mode: { kind: 'mistakes' }, seenCards: ['1.A-plus', '1.A-minus'] }), d, rng);
+    const seen: string[] = [];
+    for (let i = 0; i < 10; i++) {
+      const step = r.next();
+      if (step.type !== 'task') break;
+      seen.push(step.current.task.itemKey);
+      const res = r.answer(format(step.current.task.answer, { group: false }), 2000, false, T0 + DAY + i * 5000);
+      expect(res.attempt.mode).toBe('mistakes');
+    }
+    expect(seen).toEqual(['1.A.minus', '1.A.minus']);
+    expect(mistakeKeys(d)).toEqual([]);
+  });
+});
+
+describe('Abwechslung', () => {
+  it('in einer Runde kommt keine Rechenweg-Aufgabe wörtlich doppelt', () => {
+    const attempts: Attempt[] = [att({ itemKey: '4.4.fehlend', levelId: '4.4', ts: T0 }), att({ itemKey: '4.4.mittel', levelId: '4.4', ts: T0 + 1 })];
+    const d = derive(attempts, []);
+    const rng = createRng(8);
+    const r = new Round(newRoundData(d, T0 + DAY, 0, rng, { mode: { kind: 'mixed' }, seenCards: ['4.4-durchschnitt'] }), d, rng);
+    const prompts: string[] = [];
+    for (let i = 0; i < 30; i++) {
+      const step = r.next();
+      if (step.type !== 'task') break;
+      prompts.push(step.current.task.prompt);
+      r.answer(format(step.current.task.answer, { group: false }), 2000, false, T0 + DAY + i * 5000);
+    }
+    expect(prompts.length).toBeGreaterThan(10);
+    expect(new Set(prompts).size).toBe(prompts.length);
   });
 });

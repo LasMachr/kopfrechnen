@@ -10,6 +10,7 @@
   import RoundScreen from './screens/RoundScreen.svelte';
   import Progress from './screens/Progress.svelte';
   import PlacementResult from './screens/PlacementResult.svelte';
+  import MistakesScreen from './screens/MistakesScreen.svelte';
   import { chapterById } from './lib/chapters';
   import type { Chapter } from './lib/chapters';
   import { missingPrereqs } from './lib/progress';
@@ -19,7 +20,7 @@
   let roundKey = $state(0);
   let roundMode = $state.raw<RoundMode>({ kind: 'mixed' });
   let chapterId = $state(1);
-  let roundFrom = $state<'home' | 'chapter'>('home');
+  let roundFrom = $state<'home' | 'chapter' | 'mistakes'>('home');
   let prereq = $state.raw<{ chapter: Chapter; missing: Chapter[] } | null>(null);
 
   onMount(async () => {
@@ -42,7 +43,7 @@
   function go(mode: RoundMode, resume = false) {
     resumeData = resume ? app.resumable : null;
     roundMode = resume ? (app.resumable?.mode ?? { kind: 'mixed' }) : mode;
-    roundFrom = app.screen === 'chapter' ? 'chapter' : 'home';
+    roundFrom = app.screen === 'chapter' ? 'chapter' : app.screen === 'mistakes' ? 'mistakes' : 'home';
     roundKey++;
     app.screen = 'round';
   }
@@ -72,7 +73,7 @@
   }
 
   function exitRound() {
-    app.screen = roundFrom === 'chapter' && roundMode.kind === 'chapter' ? 'chapter' : 'home';
+    app.screen = roundFrom === 'chapter' && roundMode.kind === 'chapter' ? 'chapter' : roundFrom === 'mistakes' ? 'mistakes' : 'home';
   }
 
   async function skipPlacement() {
@@ -100,7 +101,10 @@
     onresume={() => go({ kind: 'mixed' }, true)}
     onopen={openChapter}
     onprogress={() => (app.screen = 'progress')}
+    onmistakes={() => (app.screen = 'mistakes')}
   />
+{:else if app.screen === 'mistakes'}
+  <MistakesScreen onback={() => (app.screen = 'home')} onstart={() => go({ kind: 'mistakes' })} />
 {:else if app.screen === 'chapter'}
   <ChapterScreen id={chapterId} onback={() => (app.screen = 'home')} onstart={() => startChapter(chapterId)} />
 {:else if app.screen === 'round'}

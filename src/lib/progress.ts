@@ -1,5 +1,5 @@
 // Status von Abschnitten und Kapiteln für die Übersicht.
-import { CHAPTERS, chapterById, chapterOfLevel } from './chapters';
+import { CHAPTERS, CORE, chapterById, chapterOfLevel } from './chapters';
 import { chapterOpen } from './learn/derive';
 import type { Chapter } from './chapters';
 import { currentSection, dueKeys } from './learn/round';
@@ -62,20 +62,20 @@ export function chapterStarted(d: Derived, c: Chapter): boolean {
 
 /** Das als Nächstes empfohlene Kapitel: das erste offene in der Reihenfolge, das noch nicht ganz geübt ist. */
 export function nextChapter(d: Derived, now = Date.now()): Chapter | null {
-  return CHAPTERS.find((c) => chapterOpen(d, c.id, now) && !chapterDone(d, c) && currentSection(d, c.id) !== null) ?? null;
+  return CORE.find((c) => chapterOpen(d, c.id, now) && !chapterDone(d, c) && currentSection(d, c.id) !== null) ?? null;
 }
 
 /** Warum ein Kapitel noch zu ist: wartet auf das vorige oder auf ein Datum. null = offen. */
 export function chapterLock(d: Derived, c: Chapter, now = Date.now()): { previous: Chapter; at: number | null } | null {
   if (chapterOpen(d, c.id, now)) return null;
-  const i = CHAPTERS.indexOf(c);
   const st = d.chapters.get(c.id)!;
-  return { previous: CHAPTERS[i - 1], at: st.readyAt };
+  if (c.optional) return { previous: chapterById.get(c.opensAfter!)!, at: null };
+  return { previous: CORE[CORE.indexOf(c) - 1], at: st.readyAt };
 }
 
 /** Das nächste Kapitel, das nur noch auf sein Datum wartet. */
 export function upcomingChapter(d: Derived, now = Date.now()): { chapter: Chapter; at: number } | null {
-  for (const c of CHAPTERS) {
+  for (const c of CORE) {
     const lock = chapterLock(d, c, now);
     if (lock) return lock.at !== null ? { chapter: c, at: lock.at } : null;
   }

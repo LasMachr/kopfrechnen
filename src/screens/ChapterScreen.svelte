@@ -4,7 +4,8 @@
   import { median } from '../lib/learn/derive';
   import { currentSection, dueKeys } from '../lib/learn/round';
   import { chapterLock, chapterStarted, dayText, needsReview, sectionStatus, STATUS_LABEL, sureShare } from '../lib/progress';
-  import { levelById } from '../lib/tasks';
+  import { itemByKey, levelById } from '../lib/tasks';
+  import { detectSlip, parseInput } from '../lib/math/answer';
   import TipCard from '../components/TipCard.svelte';
 
   let { id, onback, onstart }: { id: number; onback: () => void; onstart: () => void } = $props();
@@ -47,6 +48,40 @@
     const m = median(times);
     return { n: as.length, acc: last.length ? right / last.length : null, ms: m };
   }
+  /** Schwächste Aufgaben im Kapitel: niedrigste Trefferquote der letzten Versuche (mindestens 3). */
+  const weakest = $derived.by(() => {
+    const rows: { label: string; acc: number; n: number; tier: number; tiers: number }[] = [];
+    for (const s of c.sections) {
+      for (const it of levelById.get(s)!.items) {
+        const as = app.attempts.filter((a) => a.kind === 'round' && a.itemKey === it.key && a.mode).slice(-10);
+        if (as.length < 3) continue;
+        const acc = as.filter((a) => a.correct).length / as.length;
+        const st = d.items.get(it.key)!;
+        rows.push({ label: it.label, acc, n: as.length, tier: st.tier, tiers: it.tiers ?? 0 });
+      }
+    }
+    return rows.sort((a, b) => a.acc - b.acc).slice(0, 5);
+  });
+
+  /** Typische Fehler im Kapitel aus den gespeicherten falschen Antworten. */
+  const patterns = $derived.by(() => {
+    const counts = new Map<string, number>();
+    let wrong = 0;
+    let fast = 0;
+    const secs = new Set(c.sections);
+    for (const a of app.attempts) {
+      if (a.kind !== 'round' || a.correct || !a.mode || !secs.has(a.levelId)) continue;
+      wrong++;
+      if (a.fast) fast++;
+      const sol = a.solution ? parseInput(a.solution.replace(/^≈\s*/, '').replace(/\./g, '').replace(/\s.*$/, '')) : null;
+      const hint = sol ? detectSlip(a.answer, sol.value) : null;
+      if (hint) counts.set(hint, (counts.get(hint) ?? 0) + 1);
+    }
+    return { wrong, fast, hints: [...counts.entries()].sort((x, y) => y[1] - x[1]) };
+  });
+  const inFolder = $derived(c.sections.flatMap((s) => levelById.get(s)!.items).filter((it) => d.items.get(it.key)?.mistake).length);
+  const tierName = ['leicht', 'mittel', 'schwer'];
+
   const pct = (x: number) => `${Math.round(x * 100)} %`;
   const secs = (ms: number) => (ms / 1000).toLocaleString('de-DE', { maximumFractionDigits: 1 });
 </script>
@@ -136,7 +171,27 @@
           {/if}
         </div>
       {/each}
-      <p class="muted small">Schwachstellen und Fehlermuster kommen in einer der nächsten Versionen.</p>
+      <h2>Schwachstellen</h2>
+      {#if weakest.length}
+        {#each weakest as w}
+          <div class="stat">
+            <b>{w.label}</b>
+            <div class="small">{pct(w.acc)} richtig (letzte {w.n}){#if w.tiers} · Stufe {tierName[w.tier]}{/if}</div>
+          </div>
+        {/each}
+      {:else}
+        <p class="muted small">Noch zu wenig Antworten. Nach ein paar Runden steht hier, welche Aufgaben am wackligsten sind.</p>
+      {/if}
+      <h2>Typische Fehler</h2>
+      {#if patterns.wrong}
+        <p class="small">{patterns.wrong} falsche Antworten{#if patterns.fast}, davon {patterns.fast} schnell falsch (sicher geglaubt, aber falsch){/if}.</p>
+        {#each patterns.hints as [hint, n]}
+          <p class="small">„{hint}“: {n}-mal</p>
+        {/each}
+        {#if inFolder}<p class="small">{inFolder} Aufgabe{inFolder === 1 ? '' : 'n'} aus diesem Kapitel {inFolder === 1 ? 'liegt' : 'liegen'} im Ordner „Falsche Antworten“.</p>{/if}
+      {:else}
+        <p class="muted small">Noch keine Fehler. Gut so.</p>
+      {/if}
     {/if}
     <div class="bottom"></div>
   </div>

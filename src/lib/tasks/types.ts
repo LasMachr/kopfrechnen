@@ -27,6 +27,10 @@ export interface Task {
   parts: Part[]; // für geführte Beispiele
   mistakes?: Mistake[];
   timeLimitMs?: number;
+  /** Antippen statt Eintippen: die Antwort ist der Index der richtigen Wahl */
+  choices?: string[];
+  /** kleine Tabelle unter der Aufgabe */
+  table?: { head: string[]; rows: string[][] };
 }
 
 export interface ItemDef {

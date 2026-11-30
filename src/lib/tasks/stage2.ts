@@ -3,9 +3,10 @@ import type { Rng } from '../math/rng';
 import { base, fracText, lcm, M, MINUS, part } from './helpers';
 import type { ItemDef, Level, Task } from './types';
 
-function sub(levelId: string, key: string, label: string, card: string, chunk: number, make: (rng: Rng) => Task): ItemDef {
-  return { key: `${levelId}.${key}`, type: 'subtype', label, card, chunk, make };
+function sub(levelId: string, key: string, label: string, card: string, chunk: number, make: (rng: Rng, tier: number) => Task, tiers?: number): ItemDef {
+  return { key: `${levelId}.${key}`, type: 'subtype', label, card, chunk, tiers, make: (rng, tier) => make(rng, tier ?? (tiers ? tiers - 1 : 0)) };
 }
+const T3 = 3;
 
 const pct = (x: Rational) => `${fmt(x)} %`;
 const signed = (x: Rational) => (x.n < 0 ? fmt(x) : `+${fmt(x)}`);
@@ -26,9 +27,9 @@ function gcdInt(a: number, b: number): number {
 }
 
 const items21: ItemDef[] = [
-  sub('2.1', 'kuerzen', 'Brüche kürzen', '2.1-kuerzen', 0, (rng) => {
-    const [p, q] = properFraction(rng);
-    const g = rng.int(2, 9);
+  sub('2.1', 'kuerzen', 'Brüche kürzen', '2.1-kuerzen', 0, (rng, tier) => {
+    const [p, q] = properFraction(rng, tier === 0 ? 6 : 12);
+    const g = tier === 0 ? rng.int(2, 5) : tier === 1 ? rng.int(2, 9) : rng.int(6, 12);
     const a = p * g;
     const b = q * g;
     return base('2.1', '2.1.kuerzen', `${fracText(a, b)} kürzen`, r(p, q), [`${a} und ${b} sind beide durch ${g} teilbar`, `${fracText(a, b)} = ${fracText(p, q)}`], [part(`${a} ÷ ${g}`, p), part(`${b} ÷ ${g}`, q)], {
@@ -37,13 +38,13 @@ const items21: ItemDef[] = [
       answerText: fracText(p, q),
       note: 'vollständig kürzen'
     });
-  }),
-  sub('2.1', 'anteil', 'Anteil von einer Zahl', '2.1-anteil', 1, (rng) => {
-    const [p, q] = properFraction(rng, 9);
-    const k = rng.int(3, 15);
+  }, T3),
+  sub('2.1', 'anteil', 'Anteil von einer Zahl', '2.1-anteil', 1, (rng, tier) => {
+    const [p, q] = properFraction(rng, tier === 0 ? 5 : 9);
+    const k = tier === 0 ? rng.int(2, 10) : tier === 1 ? rng.int(3, 15) : rng.int(12, 40);
     const n = q * k;
     return base('2.1', '2.1.anteil', `${fracText(p, q)} von ${n}`, p * k, [`${n} ÷ ${q} = ${k}`, `${k} ${M} ${p} = ${p * k}`], [part(`${n} ÷ ${q}`, k), part(`${k} ${M} ${p}`, p * k)]);
-  }),
+  }, T3),
   sub('2.1', 'plusminus', 'Brüche plus und minus', '2.1-plusminus', 2, (rng) => {
     let a: [number, number], b: [number, number];
     do {
@@ -152,8 +153,8 @@ const items22: ItemDef[] = facts22.map(([p, q], i) => ({
 const nicePct = [5, 10, 12, 15, 20, 25, 30, 35, 40, 45, 60, 75];
 
 const items23: ItemDef[] = [
-  sub('2.3', 'prozentwert', 'Prozentwert', '2.3-prozent', 0, (rng) => {
-    const p = rng.pick(nicePct);
+  sub('2.3', 'prozentwert', 'Prozentwert', '2.3-prozent', 0, (rng, tier) => {
+    const p = rng.pick(tier === 0 ? [10, 20, 25, 50] : tier === 1 ? nicePct : [12, 15, 35, 45, 60, 75]);
     const step = 100 / gcdInt(p, 100);
     let g: number;
     do g = step * rng.int(2, Math.floor(600 / step));
@@ -164,14 +165,14 @@ const items23: ItemDef[] = [
         ? [`${p} % = ${p - 5} % + 5 %`, `= ${fmt(r(g * (p - 5), 100))} + ${fmt(r(g * 5, 100))} = ${fmt(w)}`]
         : [`10 % von ${g} = ${fmt(r(g, 10))}`, `${p} % = ${fmt(w)}`];
     return base('2.3', '2.3.prozentwert', `${p} % von ${g}`, w, steps, [part(`10 % von ${g}`, r(g, 10)), part(`${p} % von ${g}`, w)]);
-  }),
-  sub('2.3', 'grundwert', 'Grundwert', '2.3-prozent', 1, (rng) => {
-    const p = rng.pick([4, 5, 8, 10, 12, 15, 20, 25, 40]);
+  }, T3),
+  sub('2.3', 'grundwert', 'Grundwert', '2.3-prozent', 1, (rng, tier) => {
+    const p = rng.pick(tier === 0 ? [10, 20, 25, 50] : tier === 1 ? [5, 10, 15, 20, 25, 40] : [4, 8, 12, 15, 40]);
     const step = 100 / gcdInt(p, 100);
     const g = step * rng.int(2, Math.floor(800 / step));
     const w = (g * p) / 100;
     return base('2.3', '2.3.grundwert', `${w} sind ${p} % von ?`, g, [`${w} ÷ ${fmt(r(p, 100))} = ${g}`, `oder: 1 % = ${fmt(r(w, p))}, 100 % = ${g}`], [part(`1 % (= ${w} ÷ ${p})`, r(w, p)), part('100 %', g)]);
-  }),
+  }, T3),
   sub('2.3', 'prozentsatz', 'Prozentsatz', '2.3-prozent', 2, (rng) => {
     const fr = rng.pick<[number, number]>([
       [1, 4],
@@ -197,15 +198,15 @@ const items23: ItemDef[] = [
 // ---------- 2.4 Prozent, Veränderungen ----------
 
 const items24: ItemDef[] = [
-  sub('2.4', 'aufschlag', 'Aufschlag und Rabatt', '2.4-faktor', 0, (rng) => {
+  sub('2.4', 'aufschlag', 'Aufschlag und Rabatt', '2.4-faktor', 0, (rng, tier) => {
     const up = rng.chance(0.5);
-    const p = rng.pick([10, 15, 20, 25, 30, 40, 50]);
+    const p = rng.pick(tier === 0 ? [10, 20, 50] : tier === 1 ? [10, 15, 20, 25, 30, 40, 50] : [15, 25, 30, 35, 40]);
     const step = 100 / gcdInt(p, 100);
     const g = step * rng.int(2, Math.floor(400 / step));
     const f = r(100 + (up ? p : -p), 100);
     const res = mul(r(g), f);
     return base('2.4', '2.4.aufschlag', `${g} ${up ? '+' : MINUS} ${p} %`, res, [`Mit Faktor: ${g} ${M} ${fmt(f)} = ${fmt(res)}`], [part(`Faktor für ${up ? '+' : MINUS}${p} %`, f), part(`${g} ${M} ${fmt(f)}`, res)]);
-  }),
+  }, T3),
   sub('2.4', 'zwei', 'Zwei Veränderungen', '2.4-faktor', 1, (rng) => {
     let a: number, b: number;
     do {
@@ -297,9 +298,9 @@ const items26: ItemDef[] = [
 // ---------- 2.7 Große Zahlen ----------
 
 const items27: ItemDef[] = [
-  sub('2.7', 'prozent-gross', 'Prozent von großen Zahlen', '2.7-gross', 0, (rng) => {
-    const p = rng.pick([5, 10, 15, 20, 25, 30, 40]);
-    const unitMrd = rng.chance(0.3);
+  sub('2.7', 'prozent-gross', 'Prozent von großen Zahlen', '2.7-gross', 0, (rng, tier) => {
+    const p = rng.pick(tier === 0 ? [10, 20, 50] : [5, 10, 15, 20, 25, 30, 40]);
+    const unitMrd = tier === 2 ? rng.chance(0.6) : tier === 1 && rng.chance(0.3);
     const unit = unitMrd ? 1_000_000_000 : 1_000_000;
     const unitName = unitMrd ? 'Mrd.' : 'Mio.';
     const k = rng.int(11, 99); // k/10 Einheiten
@@ -307,7 +308,7 @@ const items27: ItemDef[] = [
     const small = mul(amount, r(p, 100));
     const res = mul(small, r(unit));
     return base('2.7', '2.7.prozent-gross', `${p} % von ${fmt(amount)} ${unitName}`, res, [`Erst klein rechnen: ${p} % von ${fmt(amount)} = ${fmt(small)}`, `Dann ${unitName}: ${fmt(res)}`], [part(`${p} % von ${fmt(amount)}`, small), part(`${fmt(small)} ${unitName} als Zahl`, res)]);
-  }),
+  }, T3),
   sub('2.7', 'division-gross', 'Große Zahlen teilen', '2.7-gross', 0, (rng) => {
     const d = rng.int(2, 9);
     let q: number;
