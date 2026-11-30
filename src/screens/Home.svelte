@@ -4,7 +4,7 @@
   import { CORE, OPTIONAL, chapterById, chapterNumber } from '../lib/chapters';
   import type { Chapter } from '../lib/chapters';
   import { currentSection, learnedLevels } from '../lib/learn/round';
-  import { chapterDone, chapterLock, chapterStarted, dayText, needsReview, recommend, sectionStatus, sureShare, todayRounds, upcomingChapter } from '../lib/progress';
+  import { chapterDone, chapterLock, chapterStarted, dayText, needsReview, recommend, roundsBeforeToday, sectionStatus, sureShare, todayRounds, upcomingChapter } from '../lib/progress';
   import { daysSinceBackup } from '../lib/store/backup';
   import { levelById } from '../lib/tasks';
 
@@ -30,7 +30,7 @@
   let now = $state(Date.now());
   const d = $derived(app.derived!);
   const today = $derived(todayRounds(app.attempts, now));
-  const rec = $derived(recommend(d, now, app.lastChapter, today));
+  const rec = $derived(recommend(d, now, app.lastChapter, today, roundsBeforeToday(app.attempts, now)));
   const upcoming = $derived(upcomingChapter(d));
   // Die Mischrunde wiederholt nur, was schon in einer Kapitelrunde gelernt wurde.
   const anyLearned = $derived(learnedLevels(d).size > 0);

@@ -68,6 +68,14 @@
     if (paused || document.hidden || phase === 'card' || phase === 'end') return;
     round.data.elapsedMs += dt;
     elapsed = round.data.elapsedMs;
+    // Harte Grenze: nach 3 Minuten endet die Runde sofort, die offene Aufgabe wird verworfen (nicht gewertet).
+    if (round.timeUp && phase === 'task' && !locked) {
+      round.data.current = null;
+      round.data.ending = true;
+      round.data.requeue = [];
+      finish();
+      return;
+    }
     const limit = current?.task.timeLimitMs;
     if (phase === 'task' && limit) {
       const used = t - taskStart;

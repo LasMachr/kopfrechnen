@@ -1,5 +1,5 @@
 import { CHAPTERS, previousSection } from '../chapters';
-import { LEVELS, itemByKey, levelById } from '../tasks';
+import { LEVELS, itemByKey, levelById, levelOfItem } from '../tasks';
 import type { Level } from '../tasks';
 import type { Attempt, ChapterState, Derived, ItemState, LevelState, Placement } from './types';
 
@@ -152,7 +152,8 @@ export function derive(attempts: Attempt[], placements: Placement[]): Derived {
 
   type Ev = { ts: number; p?: Placement; a?: Attempt };
   const events: Ev[] = [...placements.map((p) => ({ ts: p.ts, p })), ...attempts.filter((a) => a.kind === 'round').map((a) => ({ ts: a.ts, a }))];
-  events.sort((x, y) => x.ts - y.ts || (x.p ? -1 : 1));
+  // gleiche Zeit: Einstufung zuerst, dann in Speicher-Reihenfolge (eindeutig, unabhängig von der Ladereihenfolge)
+  events.sort((x, y) => x.ts - y.ts || (x.p ? 0 : 1) - (y.p ? 0 : 1) || (x.a?.id ?? 0) - (y.a?.id ?? 0));
 
   for (const ev of events) {
     if (ev.p) {
@@ -238,8 +239,10 @@ export function levelOfKey(key: string): string {
 
 export function applyAttempt(a: Attempt, items: Map<string, ItemState>, levels: Map<string, LevelState>): void {
   const st = items.get(a.itemKey);
-  const level = levelById.get(a.levelId);
-  const ls = levels.get(a.levelId);
+  // Abschnitt aus der Aufgabe bestimmen, nicht aus dem gespeicherten Feld (falls eine Aufgabe je umzieht)
+  const levelId = levelOfItem.get(a.itemKey)?.id ?? a.levelId;
+  const level = levelById.get(levelId);
+  const ls = levels.get(levelId);
   if (!st || !level || !ls) return;
   const today = dayKey(a.ts);
   const def = itemByKey.get(a.itemKey)!;

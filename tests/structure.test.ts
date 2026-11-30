@@ -96,7 +96,7 @@ describe('Steigende Schwierigkeit', () => {
     const rng = createRng(4);
     const attempts: Attempt[] = [];
     const prompts: string[] = [];
-    let last: Round | null = null;
+    const harder: string[] = [];
     for (let round = 0; round < 2; round++) {
       const derived = derive(attempts, []);
       let now = T0 + round * DAY;
@@ -112,11 +112,11 @@ describe('Steigende Schwierigkeit', () => {
         now += 4000;
         attempts.push(r.answer(format(step.current.task.answer, { group: false }), 2000, false, now).attempt);
       }
-      last = r;
+      harder.push(...r.summary({}).harder);
     }
     expect(Number(prompts[0].split(' + ')[0])).toBeLessThan(100);
     expect(derive(attempts, []).items.get('1.A.plus')!.tier).toBeGreaterThan(0);
-    expect(last!.summary({}).harder).toContain('Plus mit Übergang');
+    expect(harder).toContain('Plus mit Übergang');
   });
 });
 
@@ -206,6 +206,20 @@ describe('Empfehlung Weiter', () => {
     expect(recommend(d, now, null, ['chapter']).kind).toBe('mixed');
     expect(recommend(d, now, null, ['chapter', 'mixed', 'chapter']).kind).toBe('mistakes');
     expect(recommend(d, now, null, ['chapter', 'mixed', 'chapter', 'mistakes', 'chapter']).kind).toBe('mixed');
+  });
+
+  it('wer nur eine Runde am Tag macht, wiederholt trotzdem regelmäßig', () => {
+    const facts = levelById.get('1.1')!.items.slice(0, 6).map((it) => it.key);
+    const attempts = [...practice('1.A', T0), ...practice('1.1', T0 + 5 * DAY)];
+    let ts = T0 + 6 * DAY;
+    for (const k of facts) attempts.push(att({ itemKey: k, levelId: '1.1', ts: ts++, correct: false }));
+    const d = derive(attempts, []);
+    const now = T0 + 20 * DAY;
+    // gestern nur gelernt: heute zuerst Wiederholen
+    expect(recommend(d, now, null, [], ['chapter', 'chapter']).plan[0].slot).toBe('review');
+    expect(recommend(d, now, null, [], ['chapter']).kind).not.toBe('chapter');
+    // zuletzt wiederholt: heute zuerst Lernen
+    expect(recommend(d, now, null, [], ['mixed', 'chapter']).plan[0].slot).toBe('learn');
   });
 });
 

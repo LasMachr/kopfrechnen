@@ -1,17 +1,18 @@
 # Kopfrechnen
 
-Web-App fürs iPhone, um Kopfrechnen und logisches Denken zu trainieren. Läuft komplett auf dem Gerät, offline, ohne Konto.
+Web-App fürs iPhone, um Kopfrechnen zu trainieren, mit Blick auf den HSG-Aufnahmetest und Case-Interviews. Läuft komplett auf dem Gerät, offline, ohne Konto.
 
 **App:** https://lasmachr.github.io/kopfrechnen/ (in Safari öffnen, dann „Teilen“ → „Zum Home-Bildschirm“)
 
-## Erste Version
+## Was die App macht
 
-- Großer Knopf „Runde starten“: 3-Minuten-Runden, die App mischt fällige Wiederholungen, neuen Stoff und alte Aufgaben. 12 Pflicht-Kapitel öffnen der Reihe nach (nach „Geübt“ und mindestens 4 Tagen), dazu 4 freiwillige Vertiefungen, Mischrunde nur mit schon richtig Gelöstem, Ordner „Falsche Antworten“
-- Kurzer Einstufungstest beim ersten Start
-- Stufe 1 (1.1 bis 1.8, 1.A bis 1.C), Stufe 2 (2.1 bis 2.7), Schätzen (3.1)
-- Tipp-Karten mit geführten Beispielen, Fehler-Feedback in zwei Stufen
-- Leitner-Wiederholung mit 5 Fächern, Meistern frühestens nach 7 Tagen
-- Fortschritt mit Einmaleins-Raster, Backup über das Teilen-Menü
+- 12 Pflichtkapitel in fester Reihenfolge (Plus & Minus bis Tabellen & Formeln), dazu 4 freiwillige Vertiefungen. Das nächste Kapitel öffnet, wenn das vorige geübt ist und seit seinem Start mindestens 4 Tage vergangen sind.
+- 3-Minuten-Runden mit harter Grenze: Kapitelrunde (Neues), Mischrunde (nur schon richtig Gelöstes, echt gemischt, etwa 70 % aus den zwei jüngsten Kapiteln) und Fehler-Runde (Ordner „Falsche Antworten“, eine Aufgabe verlässt ihn nach 2 richtigen Antworten).
+- „Weiter“ wechselt Lernen und Wiederholen ab und schlägt Vertiefen vor, wenn das nächste Kapitel noch wartet.
+- Bis zu 3 Schwierigkeitsstufen pro Aufgabentyp (hoch bei 9 von 10 richtig, runter bei höchstens 2 von 5).
+- Antworten werden auf einem eigenen Zahlenfeld eingetippt, Schätzungen gelten innerhalb von 10 %.
+- Tipp-Karten mit geführten Beispielen, Fehler-Feedback in zwei Stufen, kurzer Einstufungstest beim ersten Start.
+- Kein Punktesystem: Fortschritt steht nur im Hintergrund (Kapitelseite, Fortschritt). Backup über das Teilen-Menü.
 
 ## Entwicklung
 

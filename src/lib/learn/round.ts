@@ -279,7 +279,9 @@ export class Round {
     }
 
     // 1. Falsche Aufgaben kommen nach 3–5 Aufgaben wieder
-    const ri = d.requeue.findIndex((q) => q.at <= d.taskIndex);
+    // (in der Mischrunde nie direkt nach einer Aufgabe aus demselben Abschnitt, dann eben eine später)
+    const lastLevel = d.results[d.results.length - 1]?.levelId;
+    const ri = d.requeue.findIndex((q) => q.at <= d.taskIndex && !(this.mixed && q.key.slice(0, 3) === lastLevel));
     if (ri >= 0) {
       const [q] = d.requeue.splice(ri, 1);
       return this.serve(q.key, false, 'requeue');
@@ -297,7 +299,7 @@ export class Round {
     if (this.mistakes) return this.nextMistake();
 
     // 3. Gelegentlich eine Aufgabe aus gemeisterten Leveln
-    const mastered = LEVELS.filter((l) => this.inMode(l) && this.derived.levels.get(l.id)!.mastered);
+    const mastered = LEVELS.filter((l) => this.inMode(l) && this.derived.levels.get(l.id)!.mastered && !(this.mixed && l.id === lastLevel));
     if (mastered.length && d.masteredDone < d.masteredTarget && d.taskIndex >= 3 && this.rng.chance(0.12)) {
       const level = this.rng.pick(mastered);
       const introduced = level.items.filter((it) => (this.derived.items.get(it.key)?.box ?? 0) > 0 && this.ok(it.key));
@@ -341,7 +343,7 @@ export class Round {
 
     // 8. Nichts fällig und nichts Neues: freies Üben mit eingeführten Fakten
     const extra = this.extraKeys();
-    if (extra.length) return this.serve(this.rng.pick(extra), false, 'extra');
+    if (extra.length) return this.serve(this.rng.pick(this.unseen(extra)), false, 'extra');
     return { type: 'end' };
   }
 
@@ -354,7 +356,8 @@ export class Round {
     const last = d.results[d.results.length - 1]?.key;
     const fresh = folder.filter((k) => !served.includes(k));
     const pool = fresh.length ? fresh : folder.filter((k) => k !== last);
-    if (!pool.length) return folder.length ? this.serve(folder[0], false, 'mistake') : { type: 'end' };
+    // Nie dieselbe Aufgabe direkt zweimal: Bleibt nur die von eben übrig, endet die Runde (sie wartet im Ordner).
+    if (!pool.length) return { type: 'end' };
     return this.serve(pool[0], false, 'mistake');
   }
 
@@ -370,11 +373,16 @@ export class Round {
     const done = this.data.results.length;
     const fromRecent = this.data.results.filter((r) => recent.has(r.levelId)).length;
     const groups = fromRecent < RECENT_SHARE * (done + 1) ? [true, false] : [false, true];
+    // Bietet die gewünschte Gruppe nur den Abschnitt von eben, kommt die andere dran.
+    const lastLevel = this.data.results[this.data.results.length - 1]?.levelId;
+    let fallback: ReturnType<Round['pickMixed']> = null;
     for (const wantRecent of groups) {
       const inGroup = (k: string) => recent.has(k.slice(0, 3)) === wantRecent;
       const pick = this.pickMixed(dueLeft.filter(inGroup), practice.filter(inGroup), this.extraKeys(inGroup, 40));
-      if (pick) return this.serve(pick.key, pick.first, pick.source);
+      if (pick && pick.key.slice(0, 3) !== lastLevel) return this.serve(pick.key, pick.first, pick.source);
+      fallback ??= pick;
     }
+    if (fallback) return this.serve(fallback.key, fallback.first, fallback.source);
     return { type: 'end' };
   }
 
@@ -406,8 +414,15 @@ export class Round {
       const key = this.weightedPick(pracL);
       return { key, first: !d.newThisRound.includes(key), source: 'practice' };
     }
-    if (extraL.length) return { key: this.rng.pick(extraL.slice(0, 6)), first: false, source: 'extra' };
+    if (extraL.length) return { key: this.rng.pick(this.unseen(extraL).slice(0, 6)), first: false, source: 'extra' };
     return null;
+  }
+
+  /** Lieber Aufgaben, die in dieser Runde noch nicht dran waren (keine doppelten Fragen). */
+  private unseen(keys: string[]): string[] {
+    const asked = new Set(this.data.results.map((r) => r.key));
+    const fresh = keys.filter((k) => !asked.has(k));
+    return fresh.length ? fresh : keys;
   }
 
   /**
@@ -544,9 +559,12 @@ export class Round {
     if (interrupted || rawMs > 60000) ms = null;
     const fast = !correct && ms !== null && ms < fastThreshold(ls, level);
     // Erste Abfrage in dieser Runde (nicht in der Einführung, keine Wiederholung): zählt für „Geübt“
+    // Bei Rechenwegen ist jede neu erzeugte Aufgabe eine eigene Abfrage, sonst sammelt ein Abschnitt mit nur
+    // einem Aufgabentyp höchstens eine Antwort pro Runde für „Geübt“.
     const servedOnce = (d.servedOnce ??= []);
-    const firstInRound = cur.source !== 'intro' && cur.source !== 'requeue' && !servedOnce.includes(task.itemKey);
-    if (cur.source !== 'intro') servedOnce.push(task.itemKey);
+    const onceKey = itemByKey.get(task.itemKey)?.type === 'subtype' ? `${task.itemKey}|${task.prompt}` : task.itemKey;
+    const firstInRound = cur.source !== 'intro' && cur.source !== 'requeue' && !servedOnce.includes(onceKey);
+    if (cur.source !== 'intro') servedOnce.push(onceKey);
     const attempt: Attempt = {
       itemKey: task.itemKey,
       levelId: task.levelId,

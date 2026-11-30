@@ -123,6 +123,17 @@ export function todayRounds(attempts: Attempt[], now: number): string[] {
   return [...seen.values()].sort((x, y) => x.ts - y.ts).map((x) => x.mode);
 }
 
+/** Die letzten `n` Runden vor heute, älteste zuerst, als Modus. */
+export function roundsBeforeToday(attempts: Attempt[], now: number, n = 2): string[] {
+  const today = dayKey(now);
+  const seen = new Map<string, { ts: number; mode: string }>();
+  for (const a of attempts) {
+    if (a.kind !== 'round' || dayKey(a.ts) >= today || seen.has(a.roundId)) continue;
+    seen.set(a.roundId, { ts: a.ts, mode: a.mode ?? 'mixed' });
+  }
+  return [...seen.values()].sort((x, y) => x.ts - y.ts).slice(-n).map((x) => x.mode);
+}
+
 const slotOf = (mode: string): Slot => (mode === 'chapter' ? 'learn' : 'review');
 
 /** Kapitel zum Vertiefen: das zuletzt angefangene offene Kapitel, das noch nicht ganz sitzt. */
@@ -145,8 +156,9 @@ function nextSlot(learned: number, reviewed: number, canLearn: boolean, canRevie
  * erst Neues im Kapitel (frischer Kopf), dann Wiederholen, dann wieder Kapitel und so weiter.
  * Wiederholen ist die Mischrunde, jede zweite Wiederholung die Fehler-Runde, wenn der Ordner voll ist.
  * Wartet das nächste Kapitel noch, wird im zuletzt angefangenen Kapitel vertieft.
+ * Waren die letzten beiden Runden vor heute nur Lernen, beginnt der Tag mit Wiederholen.
  */
-export function recommend(d: Derived, now: number, lastChapter: number | null, today: string[] = []): Recommendation {
+export function recommend(d: Derived, now: number, lastChapter: number | null, today: string[] = [], before: string[] = []): Recommendation {
   const last = lastChapter ? chapterById.get(lastChapter) : undefined;
   const fresh = last && !last.optional && chapterOpen(d, last.id, now) && !chapterDone(d, last) ? last : nextChapter(d, now);
   const deepen = fresh ? null : deepenChapter(d, now);
@@ -157,6 +169,9 @@ export function recommend(d: Derived, now: number, lastChapter: number | null, t
   const canReview = anyLearned && (all.length >= REVIEW_MIN_DUE || mistakes >= MISTAKES_MIN);
 
   let learned = today.filter((m) => slotOf(m) === 'learn').length;
+  // Wer nur eine Runde am Tag macht, käme sonst nie zum Wiederholen: Waren die letzten Runden vor heute
+  // nur Lernen, beginnt der Tag mit Wiederholen.
+  if (!today.length && canReview && before.length && before.every((m) => slotOf(m) === 'learn')) learned++;
   let reviewed = today.length - learned;
   const reviews = today.filter((m) => slotOf(m) === 'review');
   const lastReview = reviews[reviews.length - 1];
