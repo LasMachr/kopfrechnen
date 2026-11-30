@@ -30,7 +30,7 @@
     if (st === 'locked') {
       if (lock) return 'Noch zu';
       const i = c.sections.indexOf(levelId);
-      return `Öffnet, sobald „${levelById.get(c.sections[i - 1])!.name}“ geübt ist`;
+      return `Öffnet nach Abschnitt ${i}`;
     }
     if (st === 'new') return 'Neu';
     const parts: string[] = [STATUS_LABEL[st]];
@@ -114,28 +114,34 @@
       <p class="muted small">Tippe auf einen Trick: erst die Erklärung, dann zwei Beispiele zum Mitrechnen. Beim ersten Mal kommen die Tricks auch automatisch in der Runde.</p>
     {:else if tab === 'practice'}
       <div class="sections">
-        {#each c.sections as s}
+        {#each c.sections as s, i}
           {@const st = sectionStatus(d, s)}
-          <div class="section" class:locked={st === 'locked'} class:current={s === current}>
-            <div class="srow">
-              <b>{levelById.get(s)!.name}</b>
-              {#if needsReview(d, s)}<span class="dot"></span>{/if}
+          <div class="section {st}" class:current={s === current}>
+            <span class="sbadge">
+              {#if st === 'practiced' || st === 'sits'}
+                <svg viewBox="0 0 16 16" width="14" height="14"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" /></svg>
+              {:else}{i + 1}{/if}
+            </span>
+            <div class="smain">
+              <div class="srow">
+                <b>{levelById.get(s)!.name}</b>
+                {#if needsReview(d, s)}<span class="dot"></span>{/if}
+              </div>
+              <div class="muted small">{sectionLine(s)}{s === current && st !== 'new' ? ' · gerade dran' : ''}</div>
             </div>
-            <div class="muted small">{sectionLine(s)}{s === current && st !== 'new' ? ' · gerade dran' : ''}</div>
           </div>
         {/each}
       </div>
-      <p class="muted small">
-        {#if due}{due} Aufgabe{due === 1 ? '' : 'n'} aus diesem Kapitel {due === 1 ? 'ist' : 'sind'} fällig.{/if}
-        Ein Abschnitt ist „Geübt“, wenn alles eingeführt ist und 85 % der letzten 20 Antworten stimmen. Dann öffnet der nächste. „Sitzt“ heißt: auch nach Tagen noch sicher.
+      <p class="muted small explain">
+        {#if due}{due} Aufgabe{due === 1 ? '' : 'n'} fällig.{' '}{/if}„Geübt“: 85 % der letzten 20 Antworten richtig. „Sitzt“: auch nach Tagen noch sicher.
       </p>
       {#if lock}
         <p class="locknote">
-          {#if lock.at !== null}Dieses Kapitel öffnet {dayText(lock.at)}.{:else}Dieses Kapitel öffnet, wenn „{lock.previous.name}“ geübt ist und du es mindestens 7 Tage geübt hast.{/if}
-          Die Kapitel bauen aufeinander auf. Die Tricks kannst du dir unter „Einführung“ schon ansehen.
+          {#if lock.at !== null}Dieses Kapitel öffnet {dayText(lock.at)}.{:else if c.optional}Dieses Kapitel öffnet, sobald „{lock.previous.name}“ geübt ist.{:else}Dieses Kapitel öffnet, wenn „{lock.previous.name}“ geübt ist und seit dessen Start 4 Tage vergangen sind.{/if}
+          Die Tricks kannst du dir unter „Einführung“ schon ansehen.
         </p>
       {:else}
-        <button class="btn primary big" onclick={onstart}>3 Minuten üben</button>
+        <button class="btn primary big" onclick={onstart}>Starten · 3 Min.</button>
       {/if}
     {:else}
       {#if id === 1}
@@ -250,21 +256,76 @@
     padding: 14px;
     font-weight: 500;
   }
-  .section,
   .stat {
     background: var(--surface);
     border-radius: 12px;
     padding: 12px 14px;
-    border: 2px solid transparent;
-  }
-  .stat {
     margin-bottom: 8px;
   }
-  .section.current {
-    border-color: var(--accent);
+  .sections {
+    gap: 0;
+    background: var(--surface);
+    border-radius: var(--radius);
+    overflow: hidden;
   }
-  .section.locked {
+  .section {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 14px;
+    border-top: 1px solid var(--line);
+    position: relative;
+  }
+  .section:first-child {
+    border-top: none;
+  }
+  .section.current::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 8px;
+    bottom: 8px;
+    width: 3px;
+    border-radius: 0 3px 3px 0;
+    background: var(--accent);
+  }
+  .section.locked .smain {
     opacity: 0.55;
+  }
+  .sbadge {
+    flex: none;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    font-size: 0.85rem;
+    font-weight: 700;
+    background: var(--surface-2);
+    color: var(--muted);
+  }
+  .section.current .sbadge {
+    background: var(--accent);
+    color: var(--accent-text);
+  }
+  .section.practiced .sbadge {
+    background: var(--ok-bg);
+    color: var(--ok);
+  }
+  .section.sits .sbadge {
+    background: var(--ok);
+    color: var(--surface);
+  }
+  .section.locked .sbadge {
+    background: transparent;
+    box-shadow: inset 0 0 0 1.5px var(--line);
+  }
+  .smain {
+    flex: 1;
+    min-width: 0;
+  }
+  .explain {
+    margin: 12px 2px 16px;
   }
   .srow {
     display: flex;

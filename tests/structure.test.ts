@@ -49,9 +49,10 @@ describe('Kapitel der Reihe nach', () => {
     expect(d.levels.get('1.A')!.everPracticed).toBe(true);
     expect(chapterOpen(d, 1, T0 + 3 * DAY)).toBe(false);
     expect(upcomingChapter(d, T0 + 3 * DAY)!.chapter.id).toBe(1);
-    // Kapitel ist geübt, das nächste noch zu: „Weiter“ führt in die Mischrunde
+    // Kapitel ist geübt, das nächste noch zu: „Weiter“ vertieft das Kapitel (oder wiederholt)
     const rec = recommend(d, T0 + 3 * DAY, 2);
-    expect(rec.chapter).toBeNull();
+    expect(rec.kind).toBe('deepen');
+    expect(rec.chapter!.id).toBe(2);
     expect(chapterOpen(d, 1, T0 + 4 * DAY)).toBe(true);
     expect(recommend(d, T0 + 4 * DAY, 2).chapter!.id).toBe(1);
     // übernächstes Kapitel bleibt zu
@@ -190,6 +191,21 @@ describe('Mischrunde wirklich gemischt', () => {
       expect(n).toBeLessThan(200);
     }
     expect(r.data.elapsedMs).toBeLessThanOrEqual(3 * 60 * 1000 + 5000);
+  });
+});
+
+describe('Empfehlung Weiter', () => {
+  it('Wiederholen wechselt zwischen Mischrunde und Fehler-Runde, wenn der Ordner voll ist', () => {
+    const facts = levelById.get('1.1')!.items.slice(0, 6).map((it) => it.key);
+    const attempts = [...practice('1.A', T0), ...practice('1.1', T0 + 5 * DAY)];
+    let ts = T0 + 6 * DAY;
+    for (const k of facts) attempts.push(att({ itemKey: k, levelId: '1.1', ts: ts++, correct: false }));
+    const d = derive(attempts, []);
+    const now = T0 + 20 * DAY;
+    expect(mistakeKeys(d).length).toBeGreaterThanOrEqual(5);
+    expect(recommend(d, now, null, ['chapter']).kind).toBe('mixed');
+    expect(recommend(d, now, null, ['chapter', 'mixed', 'chapter']).kind).toBe('mistakes');
+    expect(recommend(d, now, null, ['chapter', 'mixed', 'chapter', 'mistakes', 'chapter']).kind).toBe('mixed');
   });
 });
 

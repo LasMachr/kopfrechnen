@@ -1,9 +1,9 @@
 // Status von Abschnitten und Kapiteln für die Übersicht.
 import { CHAPTERS, CORE, chapterById, chapterOfLevel } from './chapters';
-import { chapterOpen } from './learn/derive';
+import { chapterOpen, dayKey } from './learn/derive';
 import type { Chapter } from './chapters';
-import { currentSection, dueKeys } from './learn/round';
-import type { Derived } from './learn/types';
+import { currentSection, dueKeys, learnedLevels, mistakeKeys } from './learn/round';
+import type { Attempt, Derived } from './learn/types';
 import { levelById } from './tasks';
 
 export type SectionStatus = 'locked' | 'new' | 'started' | 'practiced' | 'sits';
@@ -87,25 +87,101 @@ export function dayText(ts: number): string {
   return new Date(ts).toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' });
 }
 
-/** Ab so vielen fälligen Aufgaben außerhalb des aktuellen Kapitels wird die Mischrunde empfohlen. */
-export const MIXED_THRESHOLD = 20;
+/** Ab so vielen fälligen Aufgaben lohnt sich eine Mischrunde. */
+export const REVIEW_MIN_DUE = 5;
+/** Ab so vielen Einträgen im Fehler-Ordner wird eine Fehler-Runde vorgeschlagen. */
+export const MISTAKES_MIN = 5;
+/** Tagesziel: drei Runden, etwa 10 Minuten. */
+export const DAILY_ROUNDS = 3;
+
+/** Lernen = Kapitelrunde (neu oder vertiefen), Wiederholen = Mischrunde oder Fehler-Runde. */
+export type NextKind = 'chapter' | 'deepen' | 'mixed' | 'mistakes';
+export type Slot = 'learn' | 'review';
 
 export interface Recommendation {
-  /** Kapitel, in dem es weitergeht (zuletzt geübtes, solange es nicht fertig ist, sonst das nächste) */
+  kind: NextKind;
+  /** Kapitel für „chapter“ (Neues) oder „deepen“ (Vertiefen) */
   chapter: Chapter | null;
   dueTotal: number;
   /** fällig außerhalb dieses Kapitels */
   dueElsewhere: number;
+  mistakes: number;
+  /** true, wenn die Mischrunde dran ist */
   mixed: boolean;
+  /** Tagesplan: erledigte und geplante Runden */
+  plan: { slot: Slot; done: boolean }[];
 }
 
-export function recommend(d: Derived, now: number, lastChapter: number | null): Recommendation {
+/** Runden von heute in ihrer Reihenfolge, als Modus. */
+export function todayRounds(attempts: Attempt[], now: number): string[] {
+  const today = dayKey(now);
+  const seen = new Map<string, { ts: number; mode: string }>();
+  for (const a of attempts) {
+    if (a.kind !== 'round' || dayKey(a.ts) !== today || seen.has(a.roundId)) continue;
+    seen.set(a.roundId, { ts: a.ts, mode: a.mode ?? 'mixed' });
+  }
+  return [...seen.values()].sort((x, y) => x.ts - y.ts).map((x) => x.mode);
+}
+
+const slotOf = (mode: string): Slot => (mode === 'chapter' ? 'learn' : 'review');
+
+/** Kapitel zum Vertiefen: das zuletzt angefangene offene Kapitel, das noch nicht ganz sitzt. */
+export function deepenChapter(d: Derived, now: number): Chapter | null {
+  return (
+    CHAPTERS.filter((c) => d.chapters.get(c.id)?.startedAt != null && chapterOpen(d, c.id, now) && !c.sections.every((s) => d.levels.get(s)!.mastered))
+      .sort((a, b) => d.chapters.get(b.id)!.startedAt! - d.chapters.get(a.id)!.startedAt!)[0] ?? null
+  );
+}
+
+/** Lernen und Wiederholen wechseln sich ab. Geht eins nicht, kommt das andere. */
+function nextSlot(learned: number, reviewed: number, canLearn: boolean, canReview: boolean): Slot | null {
+  if (canLearn && (learned <= reviewed || !canReview)) return 'learn';
+  if (canReview) return 'review';
+  return null;
+}
+
+/**
+ * Was „Weiter“ als Nächstes vorschlägt. Der Tag folgt einem festen Wechsel:
+ * erst Neues im Kapitel (frischer Kopf), dann Wiederholen, dann wieder Kapitel und so weiter.
+ * Wiederholen ist die Mischrunde, jede zweite Wiederholung die Fehler-Runde, wenn der Ordner voll ist.
+ * Wartet das nächste Kapitel noch, wird im zuletzt angefangenen Kapitel vertieft.
+ */
+export function recommend(d: Derived, now: number, lastChapter: number | null, today: string[] = []): Recommendation {
   const last = lastChapter ? chapterById.get(lastChapter) : undefined;
-  const chapter = last && chapterOpen(d, last.id, now) && !chapterDone(d, last) ? last : nextChapter(d, now);
+  const fresh = last && !last.optional && chapterOpen(d, last.id, now) && !chapterDone(d, last) ? last : nextChapter(d, now);
+  const deepen = fresh ? null : deepenChapter(d, now);
   const all = dueKeys(d, now);
-  const inChapter = chapter ? new Set(chapter.sections) : new Set<string>();
+  const mistakes = mistakeKeys(d).length;
+  const anyLearned = learnedLevels(d).size > 0;
+  const canLearn = !!(fresh || deepen);
+  const canReview = anyLearned && (all.length >= REVIEW_MIN_DUE || mistakes >= MISTAKES_MIN);
+
+  let learned = today.filter((m) => slotOf(m) === 'learn').length;
+  let reviewed = today.length - learned;
+  const reviews = today.filter((m) => slotOf(m) === 'review');
+  const lastReview = reviews[reviews.length - 1];
+
+  const slot = nextSlot(learned, reviewed, canLearn, canReview);
+  let kind: NextKind;
+  if (slot === 'learn') kind = fresh ? 'chapter' : 'deepen';
+  else if (slot === 'review') {
+    const wantMistakes = mistakes >= MISTAKES_MIN && lastReview !== 'mistakes' && (all.length < REVIEW_MIN_DUE || lastReview === 'mixed');
+    kind = wantMistakes ? 'mistakes' : 'mixed';
+  } else kind = anyLearned ? 'mixed' : 'chapter';
+
+  const chapter = kind === 'chapter' ? (fresh ?? nextChapter(d, now)) : kind === 'deepen' ? deepen : (fresh ?? deepen);
+  const inChapter = new Set(chapter?.sections ?? []);
   const dueElsewhere = all.filter((k) => !inChapter.has(k.slice(0, 3))).length;
-  return { chapter, dueTotal: all.length, dueElsewhere, mixed: dueElsewhere > MIXED_THRESHOLD || (!chapter && all.length > 0) };
+
+  // Tagesplan: was heute schon war, dann die nächsten Runden nach derselben Regel
+  const plan: Recommendation['plan'] = today.map((m) => ({ slot: slotOf(m), done: true }));
+  while (plan.length < DAILY_ROUNDS) {
+    const s = nextSlot(learned, reviewed, canLearn, canReview) ?? 'review';
+    plan.push({ slot: s, done: false });
+    if (s === 'learn') learned++;
+    else reviewed++;
+  }
+  return { kind, chapter, dueTotal: all.length, dueElsewhere, mistakes, mixed: kind === 'mixed', plan };
 }
 
 /** Kapitel, auf die `c` aufbaut und von denen noch kein Abschnitt geübt ist. */

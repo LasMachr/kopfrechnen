@@ -102,6 +102,7 @@
     onopen={openChapter}
     onprogress={() => (app.screen = 'progress')}
     onmistakes={() => (app.screen = 'mistakes')}
+    onmistakesround={() => go({ kind: 'mistakes' })}
   />
 {:else if app.screen === 'mistakes'}
   <MistakesScreen onback={() => (app.screen = 'home')} onstart={() => go({ kind: 'mistakes' })} />
