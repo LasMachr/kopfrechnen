@@ -14,6 +14,7 @@
   import { chapterById } from './lib/chapters';
   import type { Chapter } from './lib/chapters';
   import { missingPrereqs } from './lib/progress';
+  import { resetAll } from './lib/store/backup';
   import type { RoundData, RoundMode } from './lib/learn/round';
 
   let resumeData = $state.raw<RoundData | null>(null);
@@ -36,8 +37,13 @@
       return;
     }
     app.persisted = await requestPersist();
-    await app.load();
-    app.screen = app.derived!.placementDone ? 'home' : 'welcome';
+    try {
+      await app.load();
+      app.screen = app.derived!.placementDone ? 'home' : 'welcome';
+    } catch (e) {
+      console.error(e);
+      app.screen = 'error';
+    }
   });
 
   function go(mode: RoundMode, resume = false) {
@@ -81,10 +87,27 @@
     app.screen = 'home';
   }
 
+  let confirmWipe = $state(false);
+  async function wipe() {
+    await resetAll();
+    location.reload();
+  }
+
   const list = (cs: Chapter[]) => cs.map((c) => c.name).join(' und ');
 </script>
 
-{#if app.screen === 'install'}
+{#if app.screen === 'error'}
+  <div class="screen"><div class="scroll content">
+    <h1>Die App konnte nicht starten</h1>
+    <p>Deine Daten ließen sich nicht laden. Bitte die App einmal ganz schließen und neu öffnen.</p>
+    <p class="muted">Hilft das nicht, kannst du alles löschen und neu beginnen. Dabei geht der Fortschritt verloren.</p>
+    {#if confirmWipe}
+      <button class="btn primary danger" onclick={wipe}>Ja, alles löschen</button>
+    {:else}
+      <button class="btn" onclick={() => (confirmWipe = true)}>Alles löschen …</button>
+    {/if}
+  </div></div>
+{:else if app.screen === 'install'}
   <InstallGuide />
 {:else if app.screen === 'welcome'}
   <Welcome onstart={() => (app.screen = 'placement')} onskip={skipPlacement} />

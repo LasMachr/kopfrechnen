@@ -26,7 +26,8 @@
     onmistakesround: () => void;
   } = $props();
 
-  const now = Date.now();
+  // Wird beim Zurückkehren in die App neu gesetzt, damit „Heute“ nach Mitternacht stimmt.
+  let now = $state(Date.now());
   const d = $derived(app.derived!);
   const today = $derived(todayRounds(app.attempts, now));
   const rec = $derived(recommend(d, now, app.lastChapter, today));
@@ -38,16 +39,25 @@
     const m = app.resumable?.mode;
     return m?.kind === 'chapter' ? (chapterById.get(m.chapter)?.name ?? '') : m?.kind === 'mistakes' ? 'Falsche Antworten' : 'Mischrunde';
   });
-  const dateText = new Date(now).toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' });
+  const dateText = $derived(new Date(now).toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' }));
 
   let backupReminder = $state(false);
   let showOptional = $state(false);
 
-  onMount(async () => {
-    const days = await daysSinceBackup();
-    const first = app.attempts.find((a) => a.kind === 'round');
-    const usedFor = first ? (Date.now() - first.ts) / 86400000 : 0;
-    backupReminder = days === null ? usedFor > 14 : days > 14;
+  onMount(() => {
+    daysSinceBackup().then((days) => {
+      const first = app.attempts.find((a) => a.kind === 'round');
+      const usedFor = first ? (Date.now() - first.ts) / 86400000 : 0;
+      backupReminder = days === null ? usedFor > 14 : days > 14;
+    });
+    const onVisible = () => {
+      if (document.hidden) return;
+      now = Date.now();
+      // angefangene Runde nur 30 Minuten lang fortsetzbar
+      if (app.resumable && now - app.resumable.lastActive >= 30 * 60 * 1000) app.resumable = null;
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
   });
 
   async function update() {

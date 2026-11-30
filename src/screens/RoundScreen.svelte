@@ -33,6 +33,7 @@
   let taskLeft = $state(1); // Anteil der Zeitgrenze beim Schätzen
   let summary = $state.raw<RoundSummary | null>(null);
   let calmShown = $state(false);
+  let saveError = $state(false);
 
   let taskStart = 0;
   let interrupted = false;
@@ -56,6 +57,7 @@
 
   onDestroy(() => {
     clearInterval(timer);
+    pending.forEach(clearTimeout);
     document.removeEventListener('visibilitychange', onVisibility);
   });
 
@@ -134,19 +136,33 @@
     lastAnswer = input;
     const res = round.answer(timeout && !input ? '' : input, rawMs, interrupted, Date.now());
     feedback = res.feedback;
-    await app.addAttempt(res.attempt);
-    await app.saveRound(round.data);
+    try {
+      await app.addAttempt(res.attempt);
+      if (!ended()) await app.saveRound(round.data);
+      saveError = false;
+    } catch (e) {
+      console.error(e);
+      saveError = true;
+    }
+    if (ended()) return; // während des Speicherns beendet
     if (res.feedback.correct) {
       phase = 'ok';
-      setTimeout(() => {
+      later(() => {
         locked = false;
-        loadNext();
+        if (phase === 'ok') loadNext();
       }, 650);
     } else {
       phase = 'bad';
       showSteps = res.feedback.showSteps;
-      setTimeout(() => (locked = false), 400);
+      later(() => (locked = false), 400);
     }
+  }
+
+  const ended = () => (phase as Phase) === 'end';
+
+  let pending: ReturnType<typeof setTimeout>[] = [];
+  function later(fn: () => void, ms: number) {
+    pending.push(setTimeout(fn, ms));
   }
 
   function choose(i: number) {
@@ -167,10 +183,18 @@
   }
 
   async function finish() {
+    if (phase === 'end') return;
     phase = 'end';
+    pending.forEach(clearTimeout);
+    pending = [];
+    locked = false;
     summary = round.summary(app.previousTimes(round.data.startedAt));
     calmShown = summary.newlyUnlocked.length === 0 && summary.newlyMastered.length === 0 && summary.newlyPracticed.length === 0;
-    await app.saveRound(null);
+    try {
+      await app.saveRound(null);
+    } catch (e) {
+      console.error(e);
+    }
     app.refresh();
   }
 
@@ -204,6 +228,10 @@
       <span class="focus muted">{modeLabel}</span>
       <div class="bar" aria-hidden="true"><div class="fill" style:width="{Math.min(100, (elapsed / ROUND_MS) * 100)}%"></div></div>
     </div>
+  {/if}
+
+  {#if saveError}
+    <div class="save-error">Speichern hat nicht geklappt. Bitte die App neu öffnen und im Fortschritt ein Backup machen.</div>
   {/if}
 
   {#if phase === 'card' && cardId}
@@ -321,6 +349,14 @@
 </div>
 
 <style>
+  .save-error {
+    margin: 8px 16px 0;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: var(--bad-bg, #fde8e8);
+    color: var(--bad, #b42318);
+    font-size: 14px;
+  }
   .topbar {
     gap: 12px;
   }

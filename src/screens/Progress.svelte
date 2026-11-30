@@ -35,6 +35,7 @@
     try {
       const r = await shareBackup();
       if (r === 'cancelled') message = 'Backup abgebrochen.';
+      else if (r === 'downloaded') message = 'Download gestartet. Bitte prüfen, ob die Datei in „Dateien“ angekommen ist.';
       else message = 'Backup erstellt.';
     } catch {
       message = 'Das Backup hat nicht geklappt.';
@@ -57,17 +58,25 @@
 
   async function doRestore() {
     if (!confirmRestore) return;
-    await restoreBackup(parseBackup(confirmRestore.text));
+    try {
+      await restoreBackup(parseBackup(confirmRestore.text));
+      await app.load();
+      message = 'Backup geladen.';
+    } catch (err) {
+      message = (err as Error).message || 'Das Laden hat nicht geklappt.';
+    }
     confirmRestore = null;
-    await app.load();
-    message = 'Backup geladen.';
   }
 
   async function doReset() {
-    await resetAll();
+    try {
+      await resetAll();
+      await app.load();
+      app.screen = 'welcome';
+    } catch {
+      message = 'Das Löschen hat nicht geklappt. Bitte die App neu öffnen.';
+    }
     confirmReset = false;
-    await app.load();
-    app.screen = 'welcome';
   }
 
 </script>
