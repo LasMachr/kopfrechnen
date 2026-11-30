@@ -275,9 +275,13 @@ export function applyAttempt(a: Attempt, items: Map<string, ItemState>, levels: 
   if (a.mode) {
     if (a.correct) {
       st.everCorrect = true;
-      if (st.mistake && ++st.mistake.fixes >= MISTAKE_FIXES) st.mistake = null;
+      // Mit Abstand: Eine Aufgabe verlässt den Ordner erst nach richtigen Antworten in 2 späteren Runden.
+      if (st.mistake && st.mistake.lastRound !== a.roundId) {
+        st.mistake.lastRound = a.roundId;
+        if (++st.mistake.fixes >= MISTAKE_FIXES) st.mistake = null;
+      }
     } else {
-      st.mistake = { ts: a.ts, prompt: a.prompt ?? def.label, answer: a.answer, solution: a.solution ?? '', fixes: 0 };
+      st.mistake = { ts: a.ts, prompt: a.prompt ?? def.label, answer: a.answer, solution: a.solution ?? '', fixes: 0, lastRound: a.roundId };
     }
   }
 

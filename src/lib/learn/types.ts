@@ -58,8 +58,10 @@ export interface MistakeEntry {
   prompt: string;
   answer: string;
   solution: string;
-  /** richtige Antworten seit dem Fehler */
+  /** richtige Antworten seit dem Fehler (höchstens eine pro Runde, nicht in der Runde des Fehlers) */
   fixes: number;
+  /** Runde, in der zuletzt ein Fehler oder eine zählende richtige Antwort war */
+  lastRound?: string;
 }
 
 export interface WindowEntry {

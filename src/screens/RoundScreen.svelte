@@ -207,6 +207,14 @@
   }
 
   function endEarly() {
+    if (round.data.results.length === 0) {
+      // noch nichts beantwortet: ohne leere Zusammenfassung zurück
+      phase = 'end';
+      pending.forEach(clearTimeout);
+      app.saveRound(null).catch(() => {});
+      onexit();
+      return;
+    }
     round.data.ending = true;
     round.data.requeue = [];
     finish();
@@ -299,7 +307,7 @@
         {:else}
           <AnswerBox value={input} state={phase === 'ok' ? 'ok' : 'idle'} />
           <div class="gap"></div>
-          <Keypad bind:value={input} showMinus={current.task.needsMinus} showFraction={current.task.needsFraction} disabled={locked} onsubmit={() => submit()} />
+          <Keypad bind:value={input} showMinus={current.task.needsMinus} showFraction={current.task.needsFraction} showComma={current.task.kind !== 'fraction-reduced'} disabled={locked} onsubmit={() => submit()} />
         {/if}
       {/if}
     </div>
@@ -384,6 +392,7 @@
   .grow {
     flex: 1;
     min-height: 0;
+    overflow-y: auto;
   }
   .task {
     flex: 1;
@@ -395,9 +404,12 @@
     flex: 1;
     display: flex;
     flex-direction: column;
-    justify-content: center;
+    /* lange Aufgaben (Tabellen) auf kleinen iPhones: scrollen statt über die Kopfzeile rutschen */
+    justify-content: safe center;
     align-items: center;
-    min-height: 120px;
+    min-height: 0;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
   }
   .prompt {
     font-size: clamp(2.2rem, 11vw, 3.2rem);

@@ -149,7 +149,7 @@
     </div>
     <p class="hint">
       {#if planDone}
-        Tagesziel geschafft. Jede weitere Runde ist ein Bonus.
+        Für heute ist der Plan durch. Mehr geht immer, muss aber nicht.
       {:else if rec.kind === 'deepen' && upcoming}
         „{upcoming.chapter.name}“ öffnet {dayText(upcoming.at)}.
       {:else}

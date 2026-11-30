@@ -162,7 +162,7 @@ const items34: ItemDef[] = [
     }
     const shown = xs.slice(0, -1);
     const res = xs[xs.length - 1];
-    return base('3.4', '3.4.plus', `${shown.join(', ')}, ?`, res, [`Differenzen ansehen: ${rule}`, `nächste Zahl: ${res}`], [part('Differenz zur nächsten Zahl', res - shown[shown.length - 1]), part('nächste Zahl', res)], { needsMinus: res < 0 });
+    return base('3.4', '3.4.plus', `${shown.join(', ')}, ?`, res, [`Differenzen ansehen: ${rule}`, `nächste Zahl: ${res}`], [part('Differenz zur nächsten Zahl', res - shown[shown.length - 1]), part('nächste Zahl', res)], { needsMinus: true });
   }, T3),
   sub('3.4', 'mal', 'Reihen mit Faktoren', '3.4-reihen', 1, (rng, tier) => {
     let xs: number[], rule: string;

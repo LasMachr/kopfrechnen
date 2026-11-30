@@ -251,19 +251,23 @@ describe('Mischrunde und Fehler-Ordner', () => {
     }
   });
 
-  it('falsche Antworten landen im Ordner und gehen nach zwei richtigen wieder raus', () => {
-    const wrong = att({ itemKey: '1.A.minus', correct: false, answer: '12', prompt: '52 − 38', solution: '14', ts: T0 });
+  it('falsche Antworten landen im Ordner und gehen nach zwei richtigen in späteren Runden wieder raus', () => {
+    const wrong = att({ itemKey: '1.A.minus', correct: false, answer: '12', prompt: '52 − 38', solution: '14', ts: T0, roundId: 'a' });
     let d = derive([wrong], []);
     expect(mistakeKeys(d)).toEqual(['1.A.minus']);
     expect(d.items.get('1.A.minus')!.mistake!.prompt).toBe('52 − 38');
-    d = derive([wrong, att({ itemKey: '1.A.minus', ts: T0 + 1 })], []);
+    // richtige Antworten in derselben Runde wie der Fehler zählen nicht
+    d = derive([wrong, att({ itemKey: '1.A.minus', ts: T0 + 1, roundId: 'a' }), att({ itemKey: '1.A.minus', ts: T0 + 2, roundId: 'a' })], []);
     expect(mistakeKeys(d)).toEqual(['1.A.minus']);
-    d = derive([wrong, att({ itemKey: '1.A.minus', ts: T0 + 1 }), att({ itemKey: '1.A.minus', ts: T0 + 2 })], []);
+    // höchstens eine pro Runde
+    d = derive([wrong, att({ itemKey: '1.A.minus', ts: T0 + 1, roundId: 'b' }), att({ itemKey: '1.A.minus', ts: T0 + 2, roundId: 'b' })], []);
+    expect(mistakeKeys(d)).toEqual(['1.A.minus']);
+    d = derive([wrong, att({ itemKey: '1.A.minus', ts: T0 + 1, roundId: 'b' }), att({ itemKey: '1.A.minus', ts: T0 + 2, roundId: 'c' })], []);
     expect(mistakeKeys(d)).toEqual([]);
   });
 
-  it('die Fehler-Runde übt nur den Ordner und endet, wenn er leer ist', () => {
-    const attempts = [att({ itemKey: '1.A.plus', ts: T0 }), att({ itemKey: '1.A.minus', correct: false, answer: '1', ts: T0 + 1 })];
+  it('die Fehler-Runde übt nur den Ordner, jede Aufgabe einmal', () => {
+    const attempts = [att({ itemKey: '1.A.plus', ts: T0, roundId: 'a' }), att({ itemKey: '1.A.minus', correct: false, answer: '1', ts: T0 + 1, roundId: 'a' })];
     const rng = createRng(6);
     const d = derive(attempts, []);
     const r = new Round(newRoundData(d, T0 + DAY, 0, rng, { mode: { kind: 'mistakes' }, seenCards: ['1.A-plus', '1.A-minus'] }), d, rng);
@@ -275,8 +279,8 @@ describe('Mischrunde und Fehler-Ordner', () => {
       const res = r.answer(format(step.current.task.answer, { group: false }), 2000, false, T0 + DAY + i * 5000);
       expect(res.attempt.mode).toBe('mistakes');
     }
-    expect(seen).toEqual(['1.A.minus', '1.A.minus']);
-    expect(mistakeKeys(d)).toEqual([]);
+    expect(seen).toEqual(['1.A.minus']);
+    expect(d.items.get('1.A.minus')!.mistake!.fixes).toBe(1);
   });
 });
 

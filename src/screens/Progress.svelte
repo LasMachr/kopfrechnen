@@ -151,7 +151,7 @@
 
 <style>
   .danger {
-    color: #c0392b;
+    color: var(--bad);
   }
   .primary.danger {
     color: #fff;

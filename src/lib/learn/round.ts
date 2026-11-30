@@ -347,16 +347,15 @@ export class Round {
     return { type: 'end' };
   }
 
-  /** Fehler-Runde: jede Aufgabe aus dem Ordner einmal, dann wieder von vorn, bis der Ordner leer ist. */
+  /**
+   * Fehler-Runde: jede Aufgabe aus dem Ordner einmal (falsche kommen wie sonst nach 3–5 Aufgaben wieder).
+   * Eine richtige Antwort zählt höchstens einmal pro Runde, deshalb endet die Runde, wenn alle einmal dran waren.
+   */
   private nextMistake(): Step {
     const d = this.data;
     const folder = mistakeKeys(this.derived);
-    if (!folder.length) return { type: 'end' };
-    const served = d.servedOnce ?? [];
-    const last = d.results[d.results.length - 1]?.key;
-    const fresh = folder.filter((k) => !served.includes(k));
-    const pool = fresh.length ? fresh : folder.filter((k) => k !== last);
-    // Nie dieselbe Aufgabe direkt zweimal: Bleibt nur die von eben übrig, endet die Runde (sie wartet im Ordner).
+    const asked = new Set(d.results.map((r) => r.key));
+    const pool = folder.filter((k) => !asked.has(k));
     if (!pool.length) return { type: 'end' };
     return this.serve(pool[0], false, 'mistake');
   }
