@@ -43,6 +43,10 @@ export interface ItemState {
   lastSeen: number;
   /** Untertypen: letzte 10 erste Abfragen */
   recent: boolean[];
+  /** Schwierigkeitsstufe (0 = leicht). Nur Untertypen mit Stufen nutzen sie. */
+  tier: number;
+  /** Antworten auf der aktuellen Stufe, für Auf- und Abstieg */
+  tierLog: boolean[];
 }
 
 export interface WindowEntry {
@@ -65,13 +69,26 @@ export interface LevelState {
   practiced: boolean;
   everPracticed: boolean;
   pwindow: boolean[];
-  /** in einer Kapitelrunde gelernt (nicht nur aus der Einstufung oder einer Mischrunde bekannt). Nur solche Abschnitte kommen in die Mischrunde. */
+  /** in einer Kapitelrunde gelernt (nicht nur aus der Einstufung, einer Mischrunde oder der ersten App-Version bekannt). Nur solche Abschnitte kommen in die Mischrunde. */
   studied: boolean;
+  /** Zeitpunkt der ersten Antwort in einer Kapitelrunde */
+  studiedSince: number | null;
+}
+
+export interface ChapterState {
+  /** in einer Kapitelrunde angefangen */
+  studied: boolean;
+  /** erste Antwort in einer Kapitelrunde */
+  startedAt: number | null;
+  /** ab wann das Kapitel öffnet (0 = sofort), null = das vorige ist noch nicht „Geübt“ */
+  readyAt: number | null;
 }
 
 export interface Derived {
   items: Map<string, ItemState>;
   levels: Map<string, LevelState>;
+  /** pro Kapitel-ID */
+  chapters: Map<number, ChapterState>;
   baselineMs: number;
   placementDone: boolean;
 }

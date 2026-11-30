@@ -3,7 +3,7 @@
   import { app } from '../lib/app.svelte';
   import { sureShare } from '../lib/progress';
   import { LEVELS } from '../lib/tasks';
-  import { daysSinceBackup, parseBackup, restoreBackup, shareBackup } from '../lib/store/backup';
+  import { daysSinceBackup, parseBackup, resetAll, restoreBackup, shareBackup } from '../lib/store/backup';
 
   let { onback, onplacement, onresult }: { onback: () => void; onplacement: () => void; onresult: () => void } = $props();
 
@@ -11,6 +11,8 @@
   let backupInfo = $state('');
   let message = $state('');
   let confirmRestore = $state<null | { text: string; count: number }>(null);
+  let confirmReset = $state(false);
+  const version = __APP_VERSION__;
   let fileInput: HTMLInputElement;
 
   const practiced = $derived([...d.levels.values()].filter((l) => l.everPracticed || l.everMastered).length);
@@ -61,6 +63,13 @@
     message = 'Backup geladen.';
   }
 
+  async function doReset() {
+    await resetAll();
+    confirmReset = false;
+    await app.load();
+    app.screen = 'welcome';
+  }
+
 </script>
 
 <div class="screen">
@@ -99,8 +108,25 @@
       <div class="gap"></div>
     {/if}
     <button class="btn" onclick={onplacement}>Einstufungstest wiederholen</button>
+
+    <h2>Neu anfangen</h2>
+    <p class="muted small">Löscht alle Antworten, den Einstufungstest und den Lernstand auf diesem Gerät. Danach startest du mit dem Einstufungstest.</p>
+    <button class="btn danger" onclick={() => (confirmReset = true)}>Alles löschen und neu anfangen</button>
+
+    <p class="muted small version">Version: {version}</p>
     <div class="bottom"></div>
   </div>
+
+  {#if confirmReset}
+    <div class="overlay">
+      <div class="card">
+        <p>Wirklich <b>alle Daten löschen</b>? Das lässt sich nicht rückgängig machen, außer mit einem Backup.</p>
+        <button class="btn primary danger" onclick={doReset}>Ja, alles löschen</button>
+        <div class="gap"></div>
+        <button class="btn" onclick={() => (confirmReset = false)}>Abbrechen</button>
+      </div>
+    </div>
+  {/if}
 
   {#if confirmRestore}
     <div class="overlay">
@@ -115,6 +141,18 @@
 </div>
 
 <style>
+  .danger {
+    color: #c0392b;
+  }
+  .primary.danger {
+    color: #fff;
+    background: #c0392b;
+    border-color: #c0392b;
+  }
+  .version {
+    margin-top: 24px;
+    text-align: center;
+  }
   .content {
     flex: 1;
     min-height: 0;

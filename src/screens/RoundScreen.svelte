@@ -264,6 +264,10 @@
           <h2>Neu sicher</h2>
           <p class="sure">{summary.newlySure.slice(0, 12).join(', ')}{summary.newlySure.length > 12 ? ` und ${summary.newlySure.length - 12} weitere` : ''}</p>
         {/if}
+        {#if summary.harder.length}
+          <h2>Ab jetzt etwas schwerer</h2>
+          <p>{summary.harder.join(', ')}</p>
+        {/if}
         {#if summary.trends.length}
           <h2>Denkzeit</h2>
           {#each summary.trends as t}

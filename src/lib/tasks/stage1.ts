@@ -157,19 +157,26 @@ function weight12(key: string): number {
 
 // ---------- Hilfen für Untertypen ----------
 
-function sub(levelId: string, key: string, label: string, card: string, chunk: number, make: (rng: Rng) => Task): ItemDef {
-  return { key: `${levelId}.${key}`, type: 'subtype', label, card, chunk, make };
+function sub(levelId: string, key: string, label: string, card: string, chunk: number, make: (rng: Rng, tier: number) => Task, tiers?: number): ItemDef {
+  return { key: `${levelId}.${key}`, type: 'subtype', label, card, chunk, tiers, make: (rng, tier) => make(rng, tier ?? (tiers ? tiers - 1 : 0)) };
 }
+
+/** Drei Stufen: 0 leicht, 1 mittel, 2 schwer. */
+const T3 = 3;
+/** Zweistellige Zahl je nach Stufe: leicht bis 49, mittel alle, schwer ab 51. */
+const twoByTier = (rng: Rng, tier: number) => (tier === 0 ? twoDigit(rng, 12, 49) : tier === 1 ? twoDigit(rng) : twoDigit(rng, 51, 99));
+/** Einstelliger Faktor je nach Stufe. */
+const oneByTier = (rng: Rng, tier: number) => (tier === 0 ? rng.int(2, 5) : tier === 1 ? rng.int(2, 9) : rng.int(6, 9));
 
 // ---------- 1.3 ----------
 
 const items13: ItemDef[] = [
-  sub('1.3', 'zerlegen', 'Zweistellig mal einstellig', '1.3-zerlegen', 0, (rng) => {
-    const a = twoDigit(rng);
-    const b = rng.int(2, 9);
+  sub('1.3', 'zerlegen', 'Zweistellig mal einstellig', '1.3-zerlegen', 0, (rng, tier) => {
+    const a = twoByTier(rng, tier);
+    const b = oneByTier(rng, tier);
     const s = splitSteps(a, b);
     return base('1.3', '1.3.zerlegen', `${a} ${M} ${b}`, a * b, s.steps, s.parts);
-  })
+  }, T3)
 ];
 
 // ---------- 1.4 Rechentricks ----------
@@ -185,14 +192,18 @@ function plainTask(levelId: string, key: string, rng: Rng): Task {
 }
 
 const items14: ItemDef[] = [
-  sub('1.4', 'x5', '×5-Trick', '1.4-x5', 0, (rng) => {
-    const a = rng.chance(0.75) ? twoDigit(rng, 12, 98) : twoDigit(rng, 112, 398);
+  sub('1.4', 'x5', '×5-Trick', '1.4-x5', 0, (rng, tier) => {
+    // leicht: gerade Zahlen, mittel: alle zweistelligen, schwer: auch dreistellige
+    let a: number;
+    if (tier === 0) do a = 2 * rng.int(6, 49);
+    while (a % 10 === 0);
+    else a = tier === 1 || rng.chance(0.6) ? twoDigit(rng, 12, 98) : twoDigit(rng, 112, 398);
     const p = a * 5;
     return base('1.4', '1.4.x5', `${a} ${M} 5`, p, [`${a} ${M} 5 = ${a} ${M} 10 ${D} 2 = ${fmt(a * 10)} ${D} 2 = ${fmt(p)}`], [
       part(`${a} ${M} 10`, a * 10),
       part(`${fmt(a * 10)} ${D} 2`, p)
     ]);
-  }),
+  }, T3),
   sub('1.4', 'ohne', 'Aufgaben ohne Trick', '1.4-x5', 0, (rng) => plainTask('1.4', '1.4.ohne', rng)),
   sub('1.4', 'x25', '×25-Trick', '1.4-x25', 1, (rng) => {
     let a: number;
@@ -204,14 +215,14 @@ const items14: ItemDef[] = [
       part(`${fmt(a * 100)} ${D} 4`, p)
     ]);
   }),
-  sub('1.4', 'x9', '×9-Trick', '1.4-x9', 2, (rng) => {
-    const a = twoDigit(rng, 12, 99);
+  sub('1.4', 'x9', '×9-Trick', '1.4-x9', 2, (rng, tier) => {
+    const a = twoByTier(rng, tier);
     const p = a * 9;
     return base('1.4', '1.4.x9', `${a} ${M} 9`, p, [`${a} ${M} 9 = ${a} ${M} 10 ${MINUS} ${a} = ${a * 10} ${MINUS} ${a} = ${p}`], [
       part(`${a} ${M} 10`, a * 10),
       part(`${a * 10} ${MINUS} ${a}`, p)
     ]);
-  }),
+  }, T3),
   sub('1.4', 'x11', '×11-Trick', '1.4-x11', 3, (rng) => {
     let a: number;
     do a = twoDigit(rng, 12, 98);
@@ -243,46 +254,46 @@ const items14: ItemDef[] = [
 // ---------- 1.5 – 1.7 ----------
 
 const items15: ItemDef[] = [
-  sub('1.5', 'rund', 'Mal runde Zahl', '1.5-leicht', 0, (rng) => {
-    const a = twoDigit(rng);
-    const z = rng.int(2, 9);
+  sub('1.5', 'rund', 'Mal runde Zahl', '1.5-leicht', 0, (rng, tier) => {
+    const a = twoByTier(rng, tier);
+    const z = oneByTier(rng, tier);
     const b = z * 10;
     return base('1.5', '1.5.rund', `${a} ${M} ${b}`, a * b, [`${a} ${M} ${b} = ${a} ${M} ${z} ${M} 10 = ${a * z} ${M} 10 = ${fmt(a * b)}`], [
       part(`${a} ${M} ${z}`, a * z),
       part(`${a * z} ${M} 10`, a * b)
     ]);
-  }),
-  sub('1.5', 'teen', 'Mal 11 bis 19', '1.5-leicht', 0, (rng) => {
-    const a = twoDigit(rng);
+  }, T3),
+  sub('1.5', 'teen', 'Mal 11 bis 19', '1.5-leicht', 0, (rng, tier) => {
+    const a = twoByTier(rng, tier);
     let b: number;
-    do b = rng.int(12, 19);
-    while (b === 15 && rng.chance(0.5));
+    do b = tier === 0 ? rng.int(12, 14) : tier === 1 ? rng.int(12, 19) : rng.int(15, 19);
+    while (b === 15 && tier === 1 && rng.chance(0.5));
     const s = splitSecond(a, b);
     return base('1.5', '1.5.teen', `${a} ${M} ${b}`, a * b, s.steps, s.parts);
-  })
+  }, T3)
 ];
 
 const items16: ItemDef[] = [
-  sub('1.6', 'kleine-einer', 'Kleine Einer', '1.6-kleine-einer', 0, (rng) => {
-    const a = twoDigit(rng);
-    const b = rng.int(2, 9) * 10 + rng.int(1, 3);
+  sub('1.6', 'kleine-einer', 'Kleine Einer', '1.6-kleine-einer', 0, (rng, tier) => {
+    const a = twoByTier(rng, tier);
+    const b = oneByTier(rng, tier) * 10 + rng.int(1, 3);
     const s = splitSecond(a, b);
     return base('1.6', '1.6.kleine-einer', `${a} ${M} ${b}`, a * b, s.steps, s.parts);
-  })
+  }, T3)
 ];
 
 const items17: ItemDef[] = [
-  sub('1.7', 'zerlegen', 'Zerlegen', '1.7-zerlegen', 0, (rng) => {
-    const a = twoDigit(rng);
-    const b = rng.int(2, 9) * 10 + rng.int(4, 7);
+  sub('1.7', 'zerlegen', 'Zerlegen', '1.7-zerlegen', 0, (rng, tier) => {
+    const a = twoByTier(rng, tier);
+    const b = oneByTier(rng, tier) * 10 + rng.int(4, 7);
     const s = splitSecond(a, b);
     return base('1.7', '1.7.zerlegen', `${a} ${M} ${b}`, a * b, s.steps, s.parts);
-  }),
-  sub('1.7', 'nahe-rund', 'Nahe an runder Zahl', '1.7-nahe-rund', 1, (rng) => {
-    const k = rng.pick([1, 2]);
-    const round = rng.int(3, 9) * 10;
+  }, T3),
+  sub('1.7', 'nahe-rund', 'Nahe an runder Zahl', '1.7-nahe-rund', 1, (rng, tier) => {
+    const k = tier === 0 ? 1 : rng.pick([1, 2]);
+    const round = tier === 0 ? rng.int(3, 5) * 10 : rng.int(3, 9) * 10;
     const a = round - k;
-    const b = twoDigit(rng);
+    const b = twoByTier(rng, tier);
     const big = round * b;
     const minus = k * b;
     const prompt = rng.chance(0.5) ? `${a} ${M} ${b}` : `${b} ${M} ${a}`;
@@ -291,7 +302,7 @@ const items17: ItemDef[] = [
       part(`${k} ${M} ${b}`, minus),
       part(`${fmt(big)} ${MINUS} ${minus}`, a * b)
     ]);
-  })
+  }, T3)
 ];
 
 // ---------- 1.8 Spezialstrukturen ----------
@@ -373,15 +384,16 @@ const items18: ItemDef[] = [
 // ---------- 1.A Plus/Minus ----------
 
 const items1A: ItemDef[] = [
-  sub('1.A', 'plus', 'Plus mit Übergang', '1.A-plus', 0, (rng) => {
+  sub('1.A', 'plus', 'Plus mit Übergang', '1.A-plus', 0, (rng, tier) => {
+    // leicht: zweistellig + zweistellig, mittel: dreistellig + zweistellig, schwer: dreistellig + dreistellig
     let a: number, b: number;
     do {
-      if (rng.chance(0.5)) {
+      if (tier === 0) {
         a = rng.int(23, 89);
         b = rng.int(13, 89);
       } else {
         a = rng.int(112, 789);
-        b = rng.chance(0.5) ? rng.int(13, 89) : rng.int(112, 389);
+        b = tier === 1 ? rng.int(13, 89) : rng.int(112, 389);
       }
     } while (a % 10 + (b % 10) < 10 || b % 10 === 0);
     const up = Math.ceil(b / 10) * 10;
@@ -390,16 +402,17 @@ const items1A: ItemDef[] = [
       part(`${a} + ${up}`, a + up),
       part(`${a + up} ${MINUS} ${k}`, a + b)
     ]);
-  }),
-  sub('1.A', 'minus', 'Minus mit Übergang', '1.A-minus', 1, (rng) => {
+  }, T3),
+  sub('1.A', 'minus', 'Minus mit Übergang', '1.A-minus', 1, (rng, tier) => {
+    // leicht: zweistellig − zweistellig, mittel: dreistellig − zweistellig, schwer: dreistellig − dreistellig
     let a: number, b: number;
     do {
-      if (rng.chance(0.4)) {
+      if (tier === 0) {
         a = rng.int(31, 98);
         b = rng.int(12, a - 5);
       } else {
         a = rng.int(201, 950);
-        b = rng.chance(0.4) ? rng.int(13, 89) : rng.int(112, a - 20);
+        b = tier === 1 ? rng.int(13, 89) : rng.int(112, a - 20);
       }
     } while (a % 10 >= b % 10 || b % 10 === 0);
     const up = Math.ceil(b / 10) * 10;
@@ -408,7 +421,7 @@ const items1A: ItemDef[] = [
       part(`${a} ${MINUS} ${up}`, a - up),
       part(`${a - up} + ${k}`, a - b)
     ]);
-  })
+  }, T3)
 ];
 
 // ---------- 1.B Kommazahlen ----------
@@ -416,11 +429,13 @@ const items1A: ItemDef[] = [
 const dec = (n: number, places: number): Rational => r(n, 10 ** places);
 
 const items1B: ItemDef[] = [
-  sub('1.B', 'plusminus', 'Plus und Minus mit Komma', '1.B-plusminus', 0, (rng) => {
+  sub('1.B', 'plusminus', 'Plus und Minus mit Komma', '1.B-plusminus', 0, (rng, tier) => {
+    // leicht: gleich viele Kommastellen, mittel: gemischt, schwer: meist verschieden viele
+    const mixedPlaces = tier === 0 ? 0 : tier === 1 ? 0.5 : 0.8;
     let x: Rational, y: Rational;
     do {
       x = dec(rng.int(11, 99), 1);
-      y = rng.chance(0.5) ? dec(rng.int(101, 899), 2) : dec(rng.int(11, 99), 1);
+      y = rng.chance(mixedPlaces) ? dec(rng.int(101, 899), 2) : dec(rng.int(11, 99), 1);
     } while (x.d === 1 || y.d === 1);
     const plus = rng.chance(0.5);
     let a = x,
@@ -429,7 +444,7 @@ const items1B: ItemDef[] = [
     const res = plus ? add(a, b) : add(a, r(-b.n, b.d));
     const op = plus ? '+' : MINUS;
     return base('1.B', '1.B.plusminus', `${fmt(a)} ${op} ${fmt(b)}`, res, [`Komma unter Komma: ${fmt(a)} ${op} ${fmt(b)} = ${fmt(res)}`], [part(`${fmt(a)} ${op} ${fmt(b)}`, res)]);
-  }),
+  }, T3),
   sub('1.B', 'mal', 'Mal mit Komma', '1.B-mal', 1, (rng) => {
     const a = rng.int(2, 9);
     const b = rng.int(2, 9);
@@ -458,11 +473,11 @@ const items1B: ItemDef[] = [
 // ---------- 1.C Division ----------
 
 const items1C: ItemDef[] = [
-  sub('1.C', 'zerlegen', 'Dreistellig geteilt durch einstellig', '1.C-zerlegen', 0, (rng) => {
+  sub('1.C', 'zerlegen', 'Dreistellig geteilt durch einstellig', '1.C-zerlegen', 0, (rng, tier) => {
     let d: number, q: number;
     do {
-      d = rng.int(3, 9);
-      q = twoDigit(rng, 12, 99);
+      d = tier === 0 ? rng.int(3, 5) : tier === 1 ? rng.int(3, 9) : rng.int(6, 9);
+      q = tier === 2 ? twoDigit(rng, 31, 99) : twoDigit(rng, 12, 99);
     } while (q * d < 100);
     const n = q * d;
     const t = Math.floor(q / 10) * 10;
@@ -473,12 +488,12 @@ const items1C: ItemDef[] = [
       part(`${rest} ${D} ${d}`, q - t),
       part(`${t} + ${q - t}`, q)
     ]);
-  }),
-  sub('1.C', 'rest', 'Mit Rest als Kommazahl', '1.C-rest', 1, (rng) => {
+  }, T3),
+  sub('1.C', 'rest', 'Mit Rest als Kommazahl', '1.C-rest', 1, (rng, tier) => {
     let d: number, n: number;
     do {
-      d = rng.pick([2, 4, 5, 8]);
-      n = rng.int(101, 999);
+      d = rng.pick(tier === 0 ? [2, 4, 5] : tier === 1 ? [2, 4, 5, 8] : [4, 8]);
+      n = tier === 0 ? rng.int(101, 399) : rng.int(101, 999);
     } while (n % d === 0);
     const q = Math.floor(n / d);
     const rem = n - q * d;
@@ -488,7 +503,7 @@ const items1C: ItemDef[] = [
       part(`${rem} ${D} ${d}`, r(rem, d)),
       part(`zusammen`, res)
     ]);
-  })
+  }, T3)
 ];
 
 // ---------- Level ----------

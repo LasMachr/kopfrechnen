@@ -1,7 +1,7 @@
 import { checkAnswer, detectSlip, parseInput } from '../math/answer';
 import { eq, format } from '../math/rational';
 import type { Rng } from '../math/rng';
-import { chapterById, chapterOfLevel } from '../chapters';
+import { CHAPTERS, chapterById, chapterOfLevel } from '../chapters';
 import { LEVELS, cardById, itemByKey, levelById } from '../tasks';
 import type { Level, Task } from '../tasks';
 import { applyAttempt, dayKey, fastThreshold, isDue, median } from './derive';
@@ -14,6 +14,9 @@ export const INTRO_BLOCK = 8;
 export const TRICK_BLOCK = 5;
 /** Obergrenze für neue Fakten pro Runde: Gründlichkeit vor Tempo. */
 export const MAX_NEW_PER_ROUND = 16;
+/** Mischrunde: so viel kommt aus den zuletzt gelernten Kapiteln, der Rest aus älteren. */
+export const RECENT_SHARE = 0.7;
+export const RECENT_CHAPTERS = 2;
 
 export interface Requeue {
   key: string;
@@ -68,6 +71,8 @@ export interface RoundData {
   current: CurrentTask | null;
   results: { key: string; levelId: string; correct: boolean; ms: number | null; first: boolean }[];
   boxesBefore: Record<string, number>;
+  /** Schwierigkeitsstufen bei Rundenbeginn (fehlt bei älteren Runden) */
+  tiersBefore?: Record<string, number>;
   recentBefore: Record<string, number>;
   masteredBefore: string[];
   unlockedBefore: string[];
@@ -98,6 +103,13 @@ export interface RoundOptions {
 /** Abschnitte, die schon in einer Kapitelrunde gelernt wurden. Nur aus ihnen schöpft die Mischrunde. */
 export function learnedLevels(derived: Derived): Set<string> {
   return new Set([...derived.levels.values()].filter((l) => l.studied).map((l) => l.id));
+}
+
+/** Abschnitte der zuletzt gelernten Kapitel (in der Lernreihenfolge die letzten zwei angefangenen). */
+export function recentLevels(derived: Derived): Set<string> {
+  const learned = learnedLevels(derived);
+  const chapters = CHAPTERS.filter((c) => c.sections.some((s) => learned.has(s))).slice(-RECENT_CHAPTERS);
+  return new Set(chapters.flatMap((c) => c.sections));
 }
 
 /** Level-IDs, aus denen eine Runde Aufgaben nimmt: das Kapitel oder, in der Mischrunde, alles schon Gelernte. */
@@ -141,7 +153,9 @@ export function newRoundData(derived: Derived, now: number, roundsToday: number,
   else due.sort((a, b) => a.box - b.box || a.due - b.due);
   const boxesBefore: Record<string, number> = {};
   const recentBefore: Record<string, number> = {};
+  const tiersBefore: Record<string, number> = {};
   for (const s of derived.items.values()) {
+    if (s.tier > 0) tiersBefore[s.key] = s.tier;
     if (s.box > 0) boxesBefore[s.key] = s.box;
     if (s.recent.length) recentBefore[s.key] = s.recent.filter(Boolean).length / s.recent.length;
   }
@@ -180,6 +194,7 @@ export function newRoundData(derived: Derived, now: number, roundsToday: number,
     current: null,
     results: [],
     boxesBefore,
+    tiersBefore,
     recentBefore,
     masteredBefore: levels.filter((l) => l.mastered).map((l) => l.id),
     unlockedBefore: levels.filter((l) => l.unlocked).map((l) => l.id)
@@ -261,6 +276,8 @@ export class Round {
     const chunkPending = d.chunk.filter((k) => !d.chunkDone.includes(k));
     const practice = this.practiceKeys();
 
+    if (this.mixed) return this.nextMixed(dueLeft, practice);
+
     // 4. Neue Fakten verzahnt mit dem Rest
     if (chunkPending.length && d.lastSource !== 'new') {
       return this.serve(this.rng.pick(chunkPending), false, 'new');
@@ -292,6 +309,29 @@ export class Round {
   }
 
   /**
+   * Mischrunde: etwa 70 % aus den zuletzt gelernten zwei Kapiteln, der Rest aus älteren.
+   * In jeder Gruppe zuerst Fälliges, dann Üben, dann freie Wiederholung. Ist eine Gruppe leer, kommt die andere dran.
+   */
+  private nextMixed(dueLeft: string[], practice: string[]): Step {
+    const d = this.data;
+    const recent = recentLevels(this.derived);
+    const groups = this.rng.chance(RECENT_SHARE) ? [true, false] : [false, true];
+    for (const wantRecent of groups) {
+      const inGroup = (k: string) => recent.has(k.slice(0, 3)) === wantRecent;
+      const due = dueLeft.filter(inGroup);
+      const prac = practice.filter(inGroup);
+      if (due.length && (!prac.length || this.rng.chance(0.7))) return this.serve(due[0], true, 'due');
+      if (prac.length) {
+        const key = this.weightedPick(prac);
+        return this.serve(key, !d.newThisRound.includes(key), 'practice');
+      }
+      const extra = this.extraKeys(inGroup);
+      if (extra.length) return this.serve(this.rng.pick(extra), false, 'extra');
+    }
+    return { type: 'end' };
+  }
+
+  /**
    * Untertypen zum Üben, die schon eingeführt sind.
    * Kapitelrunde: alle nicht gemeisterten Abschnitte des Kapitels. Mischrunde: nur schon geübte Abschnitte.
    */
@@ -306,18 +346,18 @@ export class Round {
     return keys;
   }
 
-  extraKeys(): string[] {
+  extraKeys(filter: (key: string) => boolean = () => true): string[] {
     const keys: string[] = [];
     for (const l of LEVELS) {
       const ls = this.derived.levels.get(l.id)!;
       if (!this.inMode(l)) continue;
       for (const it of l.items) {
         const st = this.derived.items.get(it.key)!;
-        if (st.box > 0 && st.box <= (ls.mastered ? 3 : 4)) keys.push(it.key);
+        if (st.box > 0 && st.box <= (ls.mastered ? 3 : 4) && filter(it.key)) keys.push(it.key);
       }
     }
     if (!keys.length) {
-      for (const st of this.derived.items.values()) if (st.box > 0 && this.allowed.has(st.key.slice(0, 3))) keys.push(st.key);
+      for (const st of this.derived.items.values()) if (st.box > 0 && this.allowed.has(st.key.slice(0, 3)) && filter(st.key)) keys.push(st.key);
     }
     // die schwächsten zuerst
     keys.sort((a, b) => this.derived.items.get(a)!.box - this.derived.items.get(b)!.box);
@@ -397,7 +437,7 @@ export class Round {
       this.data.afterCard = { key, first, source };
       return { type: 'card', cardId: def.card };
     }
-    const task = def.make(this.rng);
+    const task = def.make(this.rng, this.derived.items.get(key)?.tier ?? 0);
     if (first && !this.data.askedFirst.includes(key)) this.data.askedFirst.push(key);
     // Neu eingeführte Aufgaben zählen in dieser Runde nicht
     if (this.data.newThisRound.includes(key)) first = false;
@@ -480,6 +520,12 @@ export class Round {
         if (q >= level.threshold && (d.recentBefore[key] ?? 0) < level.threshold && st.recent.length >= 5) newlySure.push(def.label);
       }
     }
+    const harder: string[] = [];
+    if (d.tiersBefore) {
+      for (const [key, st] of this.derived.items) {
+        if (st.tier > (d.tiersBefore[key] ?? 0)) harder.push(itemByKey.get(key)!.label);
+      }
+    }
     const trends: RoundSummary['trends'] = [];
     const byLevel = new Map<string, number[]>();
     for (const r of d.results) if (r.first && r.correct && r.ms !== null) byLevel.set(r.levelId, [...(byLevel.get(r.levelId) ?? []), r.ms]);
@@ -497,6 +543,7 @@ export class Round {
     }).map((l) => l.id);
     return {
       newlyPracticed: levels.filter((l) => (l.everPracticed || l.everMastered) && !(d.practicedBefore ?? []).includes(l.id)).map((l) => l.id),
+      harder,
       count: d.results.length,
       correct: d.results.filter((r) => r.correct).length,
       newlySure,
@@ -516,6 +563,8 @@ export interface RoundSummary {
   newlyUnlocked: string[];
   /** Abschnitte, die in dieser Runde „Geübt“ wurden */
   newlyPracticed: string[];
+  /** Aufgabentypen, die in dieser Runde eine Stufe schwerer geworden sind */
+  harder: string[];
 }
 
 export function roundsOnDay(attempts: Attempt[], now: number): number {

@@ -80,6 +80,15 @@ export async function restoreBackup(data: BackupFile): Promise<void> {
   });
 }
 
+/** Löscht alle Daten: Antworten, Einstufung, Lernstand, gezeigte Tipps und die laufende Runde. */
+export async function resetAll(): Promise<void> {
+  await db.transaction('rw', db.attempts, db.placements, db.meta, async () => {
+    await db.attempts.clear();
+    await db.placements.clear();
+    await db.meta.clear();
+  });
+}
+
 export async function daysSinceBackup(): Promise<number | null> {
   const last = await getMeta<number>('lastBackup');
   if (!last) return null;

@@ -3,8 +3,16 @@ import { defineConfig } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { VitePWA } from 'vite-plugin-pwa';
 
+// Angezeigte Version: Build-Zeit (deutsche Zeit) und Commit, damit man auf dem iPhone sieht, was läuft.
+const buildTime = new Date().toLocaleString('de-DE', { timeZone: 'Europe/Berlin', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+const env = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
+const commit = (env.GITHUB_SHA ?? 'lokal').slice(0, 7);
+
 export default defineConfig({
   base: '/kopfrechnen/',
+  define: {
+    __APP_VERSION__: JSON.stringify(`${buildTime} (${commit})`)
+  },
   plugins: [
     svelte(),
     VitePWA({

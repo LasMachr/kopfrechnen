@@ -30,7 +30,7 @@
   }
 
   function newExample() {
-    task = itemByKey.get(card.example)!.make(rng);
+    task = itemByKey.get(card.example)!.make(rng, 0);
     partNo = 0;
     done = [];
     input = '';

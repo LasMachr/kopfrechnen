@@ -80,7 +80,7 @@ export class PlacementRun {
         const pool = level.items.filter((it) => !used.has(it.key) || level.items.length < 4);
         key = this.rng.pick(pool).key;
       }
-      const task = itemByKey.get(key)!.make(this.rng);
+      const task = itemByKey.get(key)!.make(this.rng, 1);
       if (q.section === '1.1') {
         task.prompt = remakeAsProduct(key);
         task.answer = r(productOf(key));

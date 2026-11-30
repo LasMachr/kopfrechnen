@@ -3,7 +3,7 @@
   import { chapterById } from '../lib/chapters';
   import { median } from '../lib/learn/derive';
   import { currentSection, dueKeys } from '../lib/learn/round';
-  import { chapterStarted, needsReview, sectionStatus, STATUS_LABEL, sureShare } from '../lib/progress';
+  import { chapterLock, chapterStarted, dayText, needsReview, sectionStatus, STATUS_LABEL, sureShare } from '../lib/progress';
   import { levelById } from '../lib/tasks';
   import TipCard from '../components/TipCard.svelte';
 
@@ -18,6 +18,7 @@
 
   const due = $derived(dueKeys(d, Date.now(), id).length);
   const current = $derived(currentSection(d, id));
+  const lock = $derived(chapterLock(d, c));
 
   const nums = [2, 3, 4, 5, 6, 7, 8, 9, 10];
   const boxOf = (a: number, b: number) => d.items.get(`1.1:${a}x${b}`)?.box ?? 0;
@@ -26,6 +27,7 @@
     const level = levelById.get(levelId)!;
     const st = sectionStatus(d, levelId);
     if (st === 'locked') {
+      if (lock) return 'Noch zu';
       const i = c.sections.indexOf(levelId);
       return `Öffnet, sobald „${levelById.get(c.sections[i - 1])!.name}“ geübt ist`;
     }
@@ -92,7 +94,14 @@
         {#if due}{due} Aufgabe{due === 1 ? '' : 'n'} aus diesem Kapitel {due === 1 ? 'ist' : 'sind'} fällig.{/if}
         Ein Abschnitt ist „Geübt“, wenn alles eingeführt ist und 85 % der letzten 20 Antworten stimmen. Dann öffnet der nächste. „Sitzt“ heißt: auch nach Tagen noch sicher.
       </p>
-      <button class="btn primary big" onclick={onstart}>3 Minuten üben</button>
+      {#if lock}
+        <p class="locknote">
+          {#if lock.at !== null}Dieses Kapitel öffnet {dayText(lock.at)}.{:else}Dieses Kapitel öffnet, wenn „{lock.previous.name}“ geübt ist und du es mindestens 7 Tage geübt hast.{/if}
+          Die Kapitel bauen aufeinander auf. Die Tricks kannst du dir unter „Einführung“ schon ansehen.
+        </p>
+      {:else}
+        <button class="btn primary big" onclick={onstart}>3 Minuten üben</button>
+      {/if}
     {:else}
       {#if id === 1}
         <h2>Einmaleins-Raster</h2>
@@ -143,6 +152,11 @@
 </div>
 
 <style>
+  .locknote {
+    padding: 12px 14px;
+    border-radius: 12px;
+    background: var(--surface-2);
+  }
   .content {
     flex: 1;
     min-height: 0;

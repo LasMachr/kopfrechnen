@@ -1,7 +1,7 @@
-import { previousSection } from '../chapters';
+import { CHAPTERS, previousSection } from '../chapters';
 import { LEVELS, itemByKey, levelById } from '../tasks';
 import type { Level } from '../tasks';
-import type { Attempt, Derived, ItemState, LevelState, Placement } from './types';
+import type { Attempt, ChapterState, Derived, ItemState, LevelState, Placement } from './types';
 
 export const DAY = 24 * 60 * 60 * 1000;
 export const WINDOW = 40;
@@ -52,7 +52,7 @@ export function median(xs: number[]): number | null {
 }
 
 export function newItemState(key: string): ItemState {
-  return { key, box: 0, due: 0, extraDue: [], lastPromoteDay: null, timesIn5: 0, lastSeen: 0, recent: [] };
+  return { key, box: 0, due: 0, extraDue: [], lastPromoteDay: null, timesIn5: 0, lastSeen: 0, recent: [], tier: 0, tierLog: [] };
 }
 
 function newLevelState(id: string): LevelState {
@@ -69,7 +69,8 @@ function newLevelState(id: string): LevelState {
     practiced: false,
     everPracticed: false,
     pwindow: [],
-    studied: false
+    studied: false,
+    studiedSince: null
   };
 }
 
@@ -96,6 +97,8 @@ export function checkMastery(level: Level, ls: LevelState, items: Map<string, It
   if (ls.window.length < WINDOW) return false;
   const acc = ls.window.filter((w) => w.correct).length / ls.window.length;
   if (acc < level.threshold) return false;
+  // Untertypen mit Schwierigkeitsstufen sitzen erst auf der schwersten Stufe.
+  if (level.items.some((it) => it.tiers && (items.get(it.key)?.tier ?? 0) < it.tiers - 1)) return false;
   if (level.items[0]?.type === 'fact') {
     // Alle Fakten müssen eingeführt sein, sonst würden die schwersten (zuletzt eingeführten) nie geübt.
     if (level.items.some((it) => (items.get(it.key)?.box ?? 0) === 0)) return false;
@@ -171,13 +174,45 @@ export function derive(attempts: Attempt[], placements: Placement[]): Derived {
   }
 
   // Freischalten: Abschnitte eines Kapitels der Reihe nach, der nächste öffnet, sobald der vorige „Geübt“ ist.
+  // Ob das Kapitel selbst offen ist, regelt chapterOpen().
   for (const l of LEVELS) {
     const ls = levels.get(l.id)!;
     const prev = previousSection(l.id);
     const prevDone = prev === null || levels.get(prev)!.everPracticed || levels.get(prev)!.everMastered;
-    ls.unlocked = placementUnlocked.has(l.id) || ls.started || prevDone;
+    ls.unlocked = placementUnlocked.has(l.id) || ls.studied || prevDone;
   }
-  return { items, levels, baselineMs, placementDone: placements.length > 0 };
+  return { items, levels, chapters: chapterStates(levels), baselineMs, placementDone: placements.length > 0 };
+}
+
+/** Mindestdauer, die ein Kapitel geübt wird, bevor das nächste öffnet. */
+export const CHAPTER_DAYS = 7;
+
+/**
+ * Kapitel der Reihe nach: Eins öffnet, wenn das vorige ganz „Geübt“ ist und vor mindestens 7 Tagen angefangen wurde.
+ * Ein schon angefangenes Kapitel bleibt immer offen.
+ */
+function chapterStates(levels: Map<string, LevelState>): Map<number, ChapterState> {
+  const out = new Map<number, ChapterState>();
+  let prev: { done: boolean; startedAt: number | null } | null = null;
+  for (const c of CHAPTERS) {
+    const ls = c.sections.map((s) => levels.get(s)!);
+    const starts = ls.map((l) => l.studiedSince).filter((t): t is number => t !== null);
+    const startedAt = starts.length ? Math.min(...starts) : null;
+    let readyAt: number | null;
+    if (!prev) readyAt = 0;
+    else if (!prev.done) readyAt = null;
+    else readyAt = prev.startedAt === null ? 0 : addDays(prev.startedAt, CHAPTER_DAYS);
+    out.set(c.id, { studied: ls.some((l) => l.studied), startedAt, readyAt });
+    prev = { done: ls.every((l) => l.everPracticed || l.everMastered), startedAt };
+  }
+  return out;
+}
+
+/** Ist das Kapitel offen? */
+export function chapterOpen(d: Derived, chapterId: number, now: number): boolean {
+  const c = d.chapters.get(chapterId);
+  if (!c) return false;
+  return c.studied || (c.readyAt !== null && now >= c.readyAt);
 }
 
 export function levelOfKey(key: string): string {
@@ -194,8 +229,12 @@ export function applyAttempt(a: Attempt, items: Map<string, ItemState>, levels: 
   const today = dayKey(a.ts);
   const def = itemByKey.get(a.itemKey)!;
   ls.started = true;
-  // Gelernt wird in der Kapitelrunde. Ältere Runden ohne Modus haben Neues ebenfalls der Reihe nach eingeführt.
-  if (a.mode !== 'mixed') ls.studied = true;
+  // Gelernt wird nur in der Kapitelrunde. Runden aus der ersten Version (ohne Modus) haben Neues
+  // quer durch alle Themen eingeführt und zählen deshalb nicht.
+  if (a.mode === 'chapter') {
+    ls.studied = true;
+    if (ls.studiedSince === null) ls.studiedSince = a.ts;
+  }
   st.lastSeen = a.ts;
 
   if (st.box === 0) {
@@ -211,6 +250,8 @@ export function applyAttempt(a: Attempt, items: Map<string, ItemState>, levels: 
   }
   ls.practiced = checkPracticed(level, ls, items);
   if (ls.practiced) ls.everPracticed = true;
+
+  if (def.tiers && (a.first || a.firstInRound)) updateTier(st, def.tiers, a.correct);
 
   if (!a.first) return;
 
@@ -267,6 +308,24 @@ export function applyAttempt(a: Attempt, items: Map<string, ItemState>, levels: 
     ls.everMastered = true;
     ls.practiced = true;
     ls.everPracticed = true;
+  }
+}
+
+/** Aufstieg: 9 von 10 auf der Stufe richtig. Abstieg: höchstens 2 der letzten 5 richtig. */
+export const TIER_UP = { of: 10, need: 9 };
+export const TIER_DOWN = { of: 5, max: 2 };
+
+/** Schwierigkeit pro Aufgabentyp: leicht anfangen, schwerer werden, sobald es sicher sitzt. */
+export function updateTier(st: ItemState, tiers: number, correct: boolean): void {
+  st.tierLog.push(correct);
+  if (st.tierLog.length > TIER_UP.of) st.tierLog.shift();
+  const right = st.tierLog.filter(Boolean).length;
+  if (st.tier < tiers - 1 && st.tierLog.length >= TIER_UP.of && right >= TIER_UP.need) {
+    st.tier++;
+    st.tierLog = [];
+  } else if (st.tier > 0 && st.tierLog.length >= TIER_DOWN.of && st.tierLog.slice(-TIER_DOWN.of).filter(Boolean).length <= TIER_DOWN.max) {
+    st.tier--;
+    st.tierLog = [];
   }
 }
 

@@ -24,7 +24,7 @@ describe('Aufgabengeneratoren', () => {
       const rng = createRng(1234);
       for (const item of level.items) {
         for (let i = 0; i < (item.type === 'fact' ? 5 : 300); i++) {
-          const t = item.make(rng);
+          const t = item.make(rng, i % (item.tiers ?? 1));
           expect(t.itemKey).toBe(item.key);
           expect(t.levelId).toBe(level.id);
           expect(t.steps.length).toBeGreaterThan(0);

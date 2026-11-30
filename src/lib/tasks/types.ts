@@ -35,7 +35,10 @@ export interface ItemDef {
   label: string; // für „Neu sicher: …“
   card: string; // ID der Tipp-Karte
   chunk: number; // Reihenfolge der Einführung
-  make(rng: Rng): Task;
+  /** Anzahl Schwierigkeitsstufen (fehlt = keine) */
+  tiers?: number;
+  /** tier: 0 = leicht. Ohne Angabe die schwerste Stufe. */
+  make(rng: Rng, tier?: number): Task;
 }
 
 export interface TipCard {

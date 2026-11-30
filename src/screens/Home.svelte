@@ -1,10 +1,10 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { app } from '../lib/app.svelte';
-  import { CHAPTERS, chapterById } from '../lib/chapters';
+  import { CHAPTERS, chapterById, chapterNumber } from '../lib/chapters';
   import type { Chapter } from '../lib/chapters';
   import { currentSection, learnedLevels } from '../lib/learn/round';
-  import { chapterDone, chapterStarted, needsReview, recommend, sectionStatus, sureShare } from '../lib/progress';
+  import { chapterDone, chapterLock, chapterStarted, dayText, needsReview, recommend, sectionStatus, sureShare, upcomingChapter } from '../lib/progress';
   import { daysSinceBackup } from '../lib/store/backup';
   import { levelById } from '../lib/tasks';
 
@@ -24,6 +24,7 @@
 
   const d = $derived(app.derived!);
   const rec = $derived(recommend(d, Date.now(), app.lastChapter));
+  const upcoming = $derived(upcomingChapter(d));
   // Die Mischrunde wiederholt nur, was schon in einer Kapitelrunde gelernt wurde.
   const anyLearned = $derived(learnedLevels(d).size > 0);
   const resumeLabel = $derived.by(() => {
@@ -50,6 +51,8 @@
   }
 
   function statusText(c: Chapter): string {
+    const lock = chapterLock(d, c);
+    if (lock) return lock.at !== null ? `Öffnet ${dayText(lock.at)}` : `Öffnet, wenn „${lock.previous.name}“ geübt ist`;
     if (c.sections.every((s) => sectionStatus(d, s) === 'sits')) return 'Sitzt';
     if (chapterDone(d, c)) return 'Geübt';
     if (!chapterStarted(d, c)) return 'Neu';
@@ -89,6 +92,8 @@
       </button>
       {#if rec.mixed && rec.chapter}
         <p class="muted small why">Erst wiederholen: {rec.dueElsewhere} Aufgaben aus anderen Kapiteln sind fällig.</p>
+      {:else if !rec.chapter && upcoming}
+        <p class="muted small why">Neu ab {dayText(upcoming.at)}: {upcoming.chapter.name}. Bis dahin festigt die Mischrunde das Gelernte.</p>
       {/if}
     {/if}
     <div class="gap"></div>
@@ -102,9 +107,9 @@
         {@const share = sureShare(d, c.sections)}
         {@const weak = c.sections.some((s) => needsReview(d, s))}
         {@const isNext = !rec.mixed && rec.chapter?.id === c.id}
-        <button class="chapter" class:next={isNext} onclick={() => onopen(c.id)}>
+        <button class="chapter" class:next={isNext} class:closed={!!chapterLock(d, c)} onclick={() => onopen(c.id)}>
           <div class="crow">
-            <span class="num">{c.id}</span>
+            <span class="num">{chapterNumber.get(c.id)}</span>
             <span class="cname">{c.name}</span>
             {#if weak}<span class="dot" title="Wiederholen"></span>{/if}
             {#if isNext}<span class="star">★ Als Nächstes</span>{/if}
@@ -227,5 +232,8 @@
   }
   .bottom {
     height: 24px;
+  }
+  .chapter.closed {
+    opacity: 0.55;
   }
 </style>

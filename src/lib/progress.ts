@@ -1,5 +1,6 @@
 // Status von Abschnitten und Kapiteln für die Übersicht.
-import { CHAPTERS, chapterById } from './chapters';
+import { CHAPTERS, chapterById, chapterOfLevel } from './chapters';
+import { chapterOpen } from './learn/derive';
 import type { Chapter } from './chapters';
 import { currentSection, dueKeys } from './learn/round';
 import type { Derived } from './learn/types';
@@ -15,11 +16,11 @@ export const STATUS_LABEL: Record<SectionStatus, string> = {
   sits: 'Sitzt'
 };
 
-export function sectionStatus(d: Derived, levelId: string): SectionStatus {
+export function sectionStatus(d: Derived, levelId: string, now = Date.now()): SectionStatus {
   const ls = d.levels.get(levelId)!;
   if (ls.mastered) return 'sits';
   if (ls.everPracticed || ls.everMastered) return 'practiced';
-  if (!ls.unlocked) return 'locked';
+  if (!ls.unlocked || !chapterOpen(d, chapterOfLevel.get(levelId)!.id, now)) return 'locked';
   const level = levelById.get(levelId)!;
   const introduced = level.items.some((it) => (d.items.get(it.key)?.box ?? 0) > 0);
   return introduced || ls.started ? 'started' : 'new';
@@ -59,9 +60,31 @@ export function chapterStarted(d: Derived, c: Chapter): boolean {
   return c.sections.some((s) => sectionStatus(d, s) !== 'new' && sectionStatus(d, s) !== 'locked');
 }
 
-/** Das als Nächstes empfohlene Kapitel: das erste in der Reihenfolge, das noch nicht ganz geübt ist. */
-export function nextChapter(d: Derived): Chapter | null {
-  return CHAPTERS.find((c) => !chapterDone(d, c) && currentSection(d, c.id) !== null) ?? null;
+/** Das als Nächstes empfohlene Kapitel: das erste offene in der Reihenfolge, das noch nicht ganz geübt ist. */
+export function nextChapter(d: Derived, now = Date.now()): Chapter | null {
+  return CHAPTERS.find((c) => chapterOpen(d, c.id, now) && !chapterDone(d, c) && currentSection(d, c.id) !== null) ?? null;
+}
+
+/** Warum ein Kapitel noch zu ist: wartet auf das vorige oder auf ein Datum. null = offen. */
+export function chapterLock(d: Derived, c: Chapter, now = Date.now()): { previous: Chapter; at: number | null } | null {
+  if (chapterOpen(d, c.id, now)) return null;
+  const i = CHAPTERS.indexOf(c);
+  const st = d.chapters.get(c.id)!;
+  return { previous: CHAPTERS[i - 1], at: st.readyAt };
+}
+
+/** Das nächste Kapitel, das nur noch auf sein Datum wartet. */
+export function upcomingChapter(d: Derived, now = Date.now()): { chapter: Chapter; at: number } | null {
+  for (const c of CHAPTERS) {
+    const lock = chapterLock(d, c, now);
+    if (lock) return lock.at !== null ? { chapter: c, at: lock.at } : null;
+  }
+  return null;
+}
+
+/** Datum als „Montag, 7. Dezember“. */
+export function dayText(ts: number): string {
+  return new Date(ts).toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' });
 }
 
 /** Ab so vielen fälligen Aufgaben außerhalb des aktuellen Kapitels wird die Mischrunde empfohlen. */
@@ -78,7 +101,7 @@ export interface Recommendation {
 
 export function recommend(d: Derived, now: number, lastChapter: number | null): Recommendation {
   const last = lastChapter ? chapterById.get(lastChapter) : undefined;
-  const chapter = last && !chapterDone(d, last) ? last : nextChapter(d);
+  const chapter = last && chapterOpen(d, last.id, now) && !chapterDone(d, last) ? last : nextChapter(d, now);
   const all = dueKeys(d, now);
   const inChapter = chapter ? new Set(chapter.sections) : new Set<string>();
   const dueElsewhere = all.filter((k) => !inChapter.has(k.slice(0, 3))).length;
