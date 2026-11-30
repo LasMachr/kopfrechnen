@@ -181,22 +181,30 @@ const items13: ItemDef[] = [
 
 // ---------- 1.4 Rechentricks ----------
 
-function plainTask(levelId: string, key: string, rng: Rng): Task {
+/** Aufgabe ohne Trick: leicht zweistellig mal 3 oder 4, schwer auch dreistellig. */
+function plainTask(levelId: string, key: string, rng: Rng, tier = 1): Task {
   let a: number, b: number;
   do {
-    a = twoDigit(rng, 21, 98);
-    b = rng.pick([3, 4, 6, 7, 8]);
+    a = tier === 0 ? twoDigit(rng, 12, 49) : tier === 1 || rng.chance(0.5) ? twoDigit(rng, 21, 98) : twoDigit(rng, 112, 498);
+    b = rng.pick(tier === 0 ? [3, 4] : tier === 1 ? [3, 4, 6, 7, 8] : [6, 7, 8]);
   } while (a % 5 === 0);
   const s = splitSteps(a, b);
   return base(levelId, key, `${a} ${M} ${b}`, a * b, s.steps, s.parts);
 }
 
+/** Zahl ohne Endziffer 0 aus [min, max], die durch k teilbar ist. */
+function multipleOf(rng: Rng, k: number, min: number, max: number): number {
+  let a: number;
+  do a = k * rng.int(Math.ceil(min / k), Math.floor(max / k));
+  while (a % 10 === 0);
+  return a;
+}
+
 const items14: ItemDef[] = [
   sub('1.4', 'x5', '×5-Trick', '1.4-x5', 0, (rng, tier) => {
-    // leicht: gerade Zahlen, mittel: alle zweistelligen, schwer: auch dreistellige
+    // leicht: gerade Zahlen bis 148, mittel: alle zweistelligen, schwer: auch dreistellige
     let a: number;
-    if (tier === 0) do a = 2 * rng.int(6, 49);
-    while (a % 10 === 0);
+    if (tier === 0) a = multipleOf(rng, 2, 12, 148);
     else a = tier === 1 || rng.chance(0.6) ? twoDigit(rng, 12, 98) : twoDigit(rng, 112, 398);
     const p = a * 5;
     return base('1.4', '1.4.x5', `${a} ${M} 5`, p, [`${a} ${M} 5 = ${a} ${M} 10 ${D} 2 = ${fmt(a * 10)} ${D} 2 = ${fmt(p)}`], [
@@ -204,29 +212,50 @@ const items14: ItemDef[] = [
       part(`${fmt(a * 10)} ${D} 2`, p)
     ]);
   }, T3),
-  sub('1.4', 'ohne', 'Aufgaben ohne Trick', '1.4-x5', 0, (rng) => plainTask('1.4', '1.4.ohne', rng)),
-  sub('1.4', 'x25', '×25-Trick', '1.4-x25', 1, (rng) => {
+  sub('1.4', 'ohne', 'Aufgaben ohne Trick', '1.4-x5', 0, (rng, tier) => plainTask('1.4', '1.4.ohne', rng, tier), T3),
+  sub('1.4', 'x25', '×25-Trick', '1.4-x25', 1, (rng, tier) => {
+    // leicht: durch 4 teilbar (glatt), mittel: gerade (÷ 4 gibt ,5), schwer: ungerade und dreistellig
     let a: number;
-    do a = rng.chance(0.7) ? 4 * rng.int(3, 24) : 2 * rng.int(6, 49);
-    while (a % 10 === 0);
+    if (tier === 0) a = multipleOf(rng, 4, 12, 276);
+    else if (tier === 1) a = rng.chance(0.6) ? 2 * (2 * rng.int(3, 49) + 1) : multipleOf(rng, 4, 104, 396);
+    else
+      do a = 2 * rng.int(6, 299) + 1;
+      while (a % 5 === 0);
     const p = a * 25;
     return base('1.4', '1.4.x25', `${a} ${M} 25`, p, [`${a} ${M} 25 = ${a} ${M} 100 ${D} 4 = ${fmt(a * 100)} ${D} 4 = ${fmt(p)}`], [
       part(`${a} ${M} 100`, a * 100),
       part(`${fmt(a * 100)} ${D} 4`, p)
     ]);
-  }),
+  }, T3),
   sub('1.4', 'x9', '×9-Trick', '1.4-x9', 2, (rng, tier) => {
-    const a = twoByTier(rng, tier);
+    // leicht: 12 bis 69, mittel: alle zweistelligen, schwer: ab 51 oder dreistellig
+    const a = tier === 0 ? twoDigit(rng, 12, 69) : tier === 1 ? twoDigit(rng) : rng.chance(0.6) ? twoDigit(rng, 51, 99) : twoDigit(rng, 112, 399);
     const p = a * 9;
-    return base('1.4', '1.4.x9', `${a} ${M} 9`, p, [`${a} ${M} 9 = ${a} ${M} 10 ${MINUS} ${a} = ${a * 10} ${MINUS} ${a} = ${p}`], [
+    return base('1.4', '1.4.x9', `${a} ${M} 9`, p, [`${a} ${M} 9 = ${a} ${M} 10 ${MINUS} ${a} = ${fmt(a * 10)} ${MINUS} ${a} = ${fmt(p)}`], [
       part(`${a} ${M} 10`, a * 10),
-      part(`${a * 10} ${MINUS} ${a}`, p)
+      part(`${fmt(a * 10)} ${MINUS} ${a}`, p)
     ]);
   }, T3),
-  sub('1.4', 'x11', '×11-Trick', '1.4-x11', 3, (rng) => {
+  sub('1.4', 'x11', '×11-Trick', '1.4-x11', 3, (rng, tier) => {
+    // leicht: Ziffernsumme einstellig, mittel: alle zweistelligen, schwer: mit Übertrag oder dreistellig
+    if (tier === 2 && rng.chance(0.5)) {
+      let h: number, t: number, u: number;
+      do {
+        h = rng.int(1, 8);
+        t = rng.int(0, 8);
+        u = rng.int(1, 8);
+      } while (h + t > 9 || t + u > 9);
+      const a = 100 * h + 10 * t + u;
+      const p = a * 11;
+      return base('1.4', '1.4.x11', `${a} ${M} 11`, p, [`Ziffern außen: ${h} _ _ ${u}, Nachbarsummen in die Mitte: ${h} + ${t} = ${h + t}, ${t} + ${u} = ${t + u}`, `${a} ${M} 11 = ${fmt(p)}`], [
+        part(`${h} + ${t}`, h + t),
+        part(`${t} + ${u}`, t + u),
+        part(`${a} ${M} 11`, p)
+      ]);
+    }
     let a: number;
     do a = twoDigit(rng, 12, 98);
-    while (Math.floor(a / 10) === a % 10);
+    while (tier === 0 ? Math.floor(a / 10) + (a % 10) > 9 : tier === 2 ? Math.floor(a / 10) + (a % 10) < 10 : Math.floor(a / 10) === a % 10);
     const t = Math.floor(a / 10);
     const u = a % 10;
     const s = t + u;
@@ -236,19 +265,19 @@ const items14: ItemDef[] = [
         ? [`Ziffern außen: ${t} _ ${u}, Summe in die Mitte: ${t} + ${u} = ${s}`, `${a} ${M} 11 = ${p}`]
         : [`Ziffern außen: ${t} _ ${u}, Summe ${t} + ${u} = ${s} ist zweistellig`, `Eins nach vorn übertragen: ${t + 1} ${s - 10} ${u} → ${p}`];
     return base('1.4', '1.4.x11', `${a} ${M} 11`, p, steps, [part(`${t} + ${u}`, s), part(`${a} ${M} 11`, p)]);
-  }),
-  sub('1.4', 'halb', 'Verdoppeln und Halbieren', '1.4-halb', 4, (rng) => {
-    const a = 2 * rng.int(6, 24);
-    const b = rng.pick([15, 25, 35, 45]);
+  }, T3),
+  sub('1.4', 'halb', 'Verdoppeln und Halbieren', '1.4-halb', 4, (rng, tier) => {
+    // leicht: ×15 bis ×45 mit kleinen geraden Zahlen, mittel: größere, schwer: ×55 bis ×175
+    const a = multipleOf(rng, 2, tier === 0 ? 12 : 14, tier === 0 ? 48 : 98);
+    const b = rng.pick(tier === 0 ? [15, 25, 35, 45] : tier === 1 ? [15, 25, 35, 45, 55, 65] : [35, 45, 55, 65, 75, 125, 175]);
     const a2 = a / 2;
     const b2 = b * 2;
-    if (a % 10 === 0) return plainTask('1.4', '1.4.halb', rng);
     return base('1.4', '1.4.halb', `${a} ${M} ${b}`, a * b, [`${a} ${M} ${b} = ${a2} ${M} ${b2} = ${fmt(a * b)}`, '(eine Zahl halbieren, die andere verdoppeln)'], [
       part(`${a} ${D} 2`, a2),
       part(`${b} ${M} 2`, b2),
       part(`${a2} ${M} ${b2}`, a * b)
     ]);
-  })
+  }, T3)
 ];
 
 // ---------- 1.5 – 1.7 ----------
@@ -308,65 +337,82 @@ const items17: ItemDef[] = [
 // ---------- 1.8 Spezialstrukturen ----------
 
 const items18: ItemDef[] = [
-  sub('1.8', 'binom', '(a+b)(a−b)', '1.8-binom', 0, (rng) => {
-    const m = rng.int(2, 9) * 10;
-    const d = rng.int(1, 4);
+  sub('1.8', 'binom', '(a+b)(a−b)', '1.8-binom', 0, (rng, tier) => {
+    // leicht: Mitte 20 bis 90, Abstand 1 bis 3; mittel: Abstand bis 6; schwer: Mitte bis 200, Abstand 3 bis 9
+    const m = tier === 0 ? rng.pick([15, 20, 25, 30, 40, 50, 60, 70, 80, 90]) : tier === 1 ? rng.int(2, 9) * 10 : rng.pick([30, 40, 50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150, 200]);
+    const d = tier === 0 ? rng.int(1, 3) : tier === 1 ? rng.int(1, 6) : rng.int(3, 9);
     const x = m - d;
     const y = m + d;
-    return base('1.8', '1.8.binom', `${x} ${M} ${y}`, x * y, [`${x} ${M} ${y} = (${m} ${MINUS} ${d})(${m} + ${d}) = ${m}² ${MINUS} ${d}²`, `= ${fmt(m * m)} ${MINUS} ${d * d} = ${fmt(x * y)}`], [
+    const prompt = rng.chance(0.5) ? `${x} ${M} ${y}` : `${y} ${M} ${x}`;
+    return base('1.8', '1.8.binom', prompt, x * y, [`${x} ${M} ${y} = (${m} ${MINUS} ${d})(${m} + ${d}) = ${m}² ${MINUS} ${d}²`, `= ${fmt(m * m)} ${MINUS} ${d * d} = ${fmt(x * y)}`], [
       part(`${m}²`, m * m),
       part(`${d}²`, d * d),
       part(`${fmt(m * m)} ${MINUS} ${d * d}`, x * y)
     ]);
-  }),
-  sub('1.8', 'ohne', 'Ähnlich, ohne Trick', '1.8-binom', 0, (rng) => {
+  }, T3),
+  sub('1.8', 'ohne', 'Ähnlich, ohne Trick', '1.8-binom', 0, (rng, tier) => {
     // sieht aus wie ein Trick, ist aber keiner (47·52 neben 47·53)
     const kind = rng.int(0, 2);
     let x: number, y: number;
     if (kind === 0) {
-      const m = rng.int(3, 8) * 10;
+      const m = tier === 0 ? rng.int(3, 5) * 10 : tier === 1 ? rng.int(3, 8) * 10 : rng.pick([60, 70, 80, 90, 100]);
       const d = rng.int(1, 4);
       x = m - d;
       y = m + d + 1;
     } else if (kind === 1) {
-      const t = rng.int(2, 8);
+      const t = tier === 0 ? rng.int(2, 4) : tier === 1 ? rng.int(2, 8) : rng.int(5, 9);
       const u = rng.int(1, 8);
       x = t * 10 + u;
       y = t * 10 + ((11 - u) % 10 || 1);
       if (u + (y % 10) === 10) y++;
       if (y === x) y++; // sonst entsteht ein Quadrat statt eines Produkts
     } else {
-      // nicht 41 bis 59: dort passt der Trick „Quadrate um 50“
-      x = rng.pick([3, 6, 7, 8]) * 10 + rng.pick([4, 6]);
+      // nicht 31 bis 69 und nicht 91 bis 109: dort passt der Trick „Quadrate um 50 und 100“
+      x = rng.pick(tier === 0 ? [26, 27, 28, 29] : tier === 1 ? [26, 27, 28, 29, 71, 72, 73, 74] : [76, 77, 78, 82, 83, 84, 86, 87, 88]);
       y = x;
     }
     const s = splitSecond(x, y);
     const prompt = x === y ? `${x}²` : `${x} ${M} ${y}`;
     return base('1.8', '1.8.ohne', prompt, x * y, ['Kein Trick passt genau, also zerlegen:', ...s.steps], s.parts);
-  }),
-  sub('1.8', 'quadrat-5', 'Quadrate mit Endziffer 5', '1.8-quadrat-5', 1, (rng) => {
-    const t = rng.int(1, 9);
+  }, T3),
+  sub('1.8', 'quadrat-5', 'Quadrate mit Endziffer 5', '1.8-quadrat-5', 1, (rng, tier) => {
+    // leicht: 15² bis 55², mittel: 65² bis 125², schwer: 105² bis 195² oder Kommazahlen wie 4,5²
+    if (tier === 2 && rng.chance(0.4)) {
+      const t = rng.int(1, 9);
+      const head = t * (t + 1);
+      const res = r(100 * head + 25, 100);
+      const n = `${t},5`;
+      return base('1.8', '1.8.quadrat-5', `${n}²`, res, [`${n}²: ${t} ${M} ${t + 1} = ${head}, dann ,25 anhängen`, `= ${fmt(res)}`], [
+        part(`${t} ${M} ${t + 1}`, head),
+        part(`${head} und ,25 anhängen`, res)
+      ]);
+    }
+    const t = tier === 0 ? rng.int(1, 5) : tier === 1 ? rng.int(6, 12) : rng.int(10, 19);
     const n = t * 10 + 5;
     const head = t * (t + 1);
     return base('1.8', '1.8.quadrat-5', `${n}²`, n * n, [`${n}²: ${t} ${M} ${t + 1} = ${head}, dann 25 anhängen`, `= ${fmt(n * n)}`], [
       part(`${t} ${M} ${t + 1}`, head),
       part(`${head} und 25 anhängen`, n * n)
     ]);
-  }),
-  sub('1.8', 'um-50', 'Quadrate um 50', '1.8-um-50', 2, (rng) => {
+  }, T3),
+  sub('1.8', 'um-50', 'Quadrate um 50 und 100', '1.8-um-50', 2, (rng, tier) => {
+    // leicht: 45² bis 55², mittel: 38² bis 62², schwer: 31² bis 69² oder 91² bis 109²
+    const hundred = tier === 2 && rng.chance(0.5);
     let a: number;
-    do a = rng.int(-9, 9);
-    while (a === 0);
-    const n = 50 + a;
-    const mid = 100 * Math.abs(a);
+    do a = hundred ? rng.int(-9, 9) : tier === 0 ? rng.int(-5, 5) : tier === 1 ? rng.int(-12, 12) : rng.int(-19, 19);
+    while (a === 0 || Math.abs(a) === 10 || (tier === 2 && !hundred && Math.abs(a) < 6));
+    const c = hundred ? 100 : 50;
+    const n = c + a;
+    const mid = 2 * c * Math.abs(a);
     const sign = a > 0 ? '+' : MINUS;
-    return base('1.8', '1.8.um-50', `${n}²`, n * n, [`${n}² = (50 ${sign} ${Math.abs(a)})² = 2500 ${sign} ${mid} + ${a * a}`, `= ${fmt(n * n)}`], [
-      part(`100 ${M} ${Math.abs(a)}`, mid),
-      part(`2500 ${sign} ${mid} + ${a * a}`, n * n)
+    return base('1.8', '1.8.um-50', `${n}²`, n * n, [`${n}² = (${c} ${sign} ${Math.abs(a)})² = ${fmt(c * c)} ${sign} ${fmt(mid)} + ${a * a}`, `= ${fmt(n * n)}`], [
+      part(`${2 * c} ${M} ${Math.abs(a)}`, mid),
+      part(`${fmt(c * c)} ${sign} ${fmt(mid)} + ${a * a}`, n * n)
     ]);
-  }),
-  sub('1.8', 'zehner', 'Gleiche Zehner, Einer ergeben 10', '1.8-zehner', 3, (rng) => {
-    const t = rng.int(2, 9);
+  }, T3),
+  sub('1.8', 'zehner', 'Gleiche Zehner, Einer ergeben 10', '1.8-zehner', 3, (rng, tier) => {
+    // leicht: Zehner 1 bis 5, mittel: 2 bis 9, schwer: 6 bis 9 oder dreistellig (103·107)
+    const t = tier === 0 ? rng.int(1, 5) : tier === 1 ? rng.int(2, 9) : rng.chance(0.3) ? rng.int(6, 9) : rng.int(10, 19);
     let u: number;
     do u = rng.int(1, 9);
     while (u === 5);
@@ -380,7 +426,7 @@ const items18: ItemDef[] = [
       part(`${u} ${M} ${10 - u}`, tail),
       part(`zusammen`, x * y)
     ]);
-  })
+  }, T3)
 ];
 
 // ---------- 1.A Plus/Minus ----------
@@ -447,29 +493,66 @@ const items1B: ItemDef[] = [
     const op = plus ? '+' : MINUS;
     return base('1.B', '1.B.plusminus', `${fmt(a)} ${op} ${fmt(b)}`, res, [`Komma unter Komma: ${fmt(a)} ${op} ${fmt(b)} = ${fmt(res)}`], [part(`${fmt(a)} ${op} ${fmt(b)}`, res)]);
   }, T3),
-  sub('1.B', 'mal', 'Mal mit Komma', '1.B-mal', 1, (rng) => {
-    const a = rng.int(2, 9);
-    const b = rng.int(2, 9);
-    const both = rng.chance(0.5);
-    const x = both ? dec(a, 1) : dec(10 + rng.int(1, 9), 1);
-    const xInt = x.n * (10 / x.d);
-    const y = both ? dec(b, 1) : r(b);
-    const places = both ? 2 : 1;
-    const plain = xInt * (both ? b : b);
+  sub('1.B', 'mal', 'Mal mit Komma', '1.B-mal', 1, (rng, tier) => {
+    // leicht: Kommazahl mal ganze Zahl, mittel: auch zwei Kommazahlen, schwer: zweistellig mit Komma mal Kommazahl
+    let xInt: number, px: number, yInt: number, py: number;
+    if (tier === 0) {
+      xInt = rng.chance(0.5) ? rng.int(2, 9) : rng.int(11, 19);
+      px = 1;
+      yInt = rng.int(2, 9);
+      py = 0;
+    } else if (tier === 1) {
+      const both = rng.chance(0.5);
+      xInt = both ? rng.int(2, 9) : twoDigit(rng, 11, 49);
+      px = 1;
+      yInt = rng.int(2, 9);
+      py = both ? 1 : 0;
+    } else if (rng.chance(0.6)) {
+      xInt = twoDigit(rng, 11, 99);
+      px = 1;
+      yInt = rng.int(2, 9);
+      py = 1;
+    } else {
+      xInt = twoDigit(rng, 101, 999);
+      px = 2;
+      yInt = rng.int(3, 9);
+      py = 0;
+    }
+    const x = dec(xInt, px);
+    const y = dec(yInt, py);
+    const places = px + py;
+    const plain = xInt * yInt;
     const res = dec(plain, places);
-    return base('1.B', '1.B.mal', `${fmt(x)} ${M} ${fmt(y)}`, res, [`Ohne Komma: ${xInt} ${M} ${both ? b : b} = ${plain}`, `${places === 1 ? 'Eine Kommastelle' : 'Zwei Kommastellen'}, also ${fmt(res)}`], [
-      part(`${xInt} ${M} ${b}`, plain),
+    return base('1.B', '1.B.mal', `${fmt(x)} ${M} ${fmt(y)}`, res, [`Ohne Komma: ${xInt} ${M} ${yInt} = ${plain}`, `${places === 1 ? 'Eine Kommastelle' : places === 2 ? 'Zwei Kommastellen' : 'Drei Kommastellen'}, also ${fmt(res)}`], [
+      part(`${xInt} ${M} ${yInt}`, plain),
       part(`mit ${places} Kommastelle${places > 1 ? 'n' : ''}`, res)
     ]);
-  }),
-  sub('1.B', 'geteilt', 'Geteilt durch Kommazahl', '1.B-geteilt', 2, (rng) => {
-    const k = rng.int(2, 9);
+  }, T3),
+  sub('1.B', 'geteilt', 'Geteilt durch Kommazahl', '1.B-geteilt', 2, (rng, tier) => {
+    if (tier === 0) {
+      // ÷ 0,1, ÷ 0,2, ÷ 0,5 und ÷ 0,4 mit ganzer Zahl vorne
+      const k = rng.pick([1, 2, 5, 4]);
+      const n = k === 4 ? 2 * rng.int(1, 15) : rng.int(2, 30);
+      const q = (n * 10) / k;
+      return base('1.B', '1.B.geteilt', `${n} ${D} ${fmt(dec(k, 1))}`, q, [`Beide Zahlen mal 10: ${fmt(n * 10)} ${D} ${k} = ${fmt(q)}`], [part(`${fmt(n * 10)} ${D} ${k}`, q)]);
+    }
+    if (tier === 2 && rng.chance(0.5)) {
+      // zwei Nachkommastellen im Teiler: beide mal 100
+      const m = rng.pick([4, 5, 8, 12, 15, 16, 25, 75]);
+      let q: number;
+      do q = rng.int(3, 60);
+      while ((q * m) % 10 === 0 && rng.chance(0.7));
+      const d = dec(m, 2);
+      const dividend = r(q * m, 100);
+      return base('1.B', '1.B.geteilt', `${fmt(dividend)} ${D} ${fmt(d)}`, q, [`Beide Zahlen mal 100: ${fmt(q * m)} ${D} ${m} = ${q}`], [part(`${fmt(q * m)} ${D} ${m}`, q)]);
+    }
+    const k = tier === 1 ? rng.int(2, 9) : rng.pick([3, 6, 7, 8, 9, 12, 15, 25]);
     const d = dec(k, 1);
     const q = rng.int(2, 40) * (rng.chance(0.3) ? 1 : 5);
     const dividend = r(q * k, 10);
     const shifted = r(q * k);
     return base('1.B', '1.B.geteilt', `${fmt(dividend)} ${D} ${fmt(d)}`, q, [`Beide Zahlen mal 10: ${fmt(shifted)} ${D} ${k} = ${q}`], [part(`${fmt(shifted)} ${D} ${k}`, q)]);
-  })
+  }, T3)
 ];
 
 // ---------- 1.C Division ----------
@@ -638,8 +721,8 @@ export const stage1: Level[] = [
     items: items18,
     cards: [
       { id: '1.8-binom', title: '(a + b)(a − b)', lines: ['Gleicher Abstand zur runden Mitte:', '47·53 = 50² − 3² = 2500 − 9 = 2491', 'Aber 47·52 passt nicht: genau hinsehen.'], example: '1.8.binom' },
-      { id: '1.8-quadrat-5', title: 'Quadrate mit Endziffer 5', lines: ['35²: 3·4 = 12, dann 25 anhängen', '= 1225'], example: '1.8.quadrat-5' },
-      { id: '1.8-um-50', title: 'Quadrate um 50', lines: ['(50 ± a)² = 2500 ± 100a + a²', '53² = 2500 + 300 + 9 = 2809', '47² = 2500 − 300 + 9 = 2209'], example: '1.8.um-50' },
+      { id: '1.8-quadrat-5', title: 'Quadrate mit Endziffer 5', lines: ['35²: 3·4 = 12, dann 25 anhängen', '= 1225', 'Dreistellig genauso: 115²: 11·12 = 132 → 13225', 'Mit Komma: 4,5²: 4·5 = 20 → 20,25'], example: '1.8.quadrat-5' },
+      { id: '1.8-um-50', title: 'Quadrate um 50 und 100', lines: ['(50 ± a)² = 2500 ± 100a + a²', '53² = 2500 + 300 + 9 = 2809', '47² = 2500 − 300 + 9 = 2209', 'Um 100: 103² = 10.000 + 600 + 9 = 10.609'], example: '1.8.um-50' },
       {
         id: '1.8-zehner',
         title: 'Gleiche Zehner, Einer ergeben 10',

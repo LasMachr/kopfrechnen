@@ -1,4 +1,4 @@
-import { fmt, r, type Rational } from '../math/rational';
+import { fmt, r, roundTo, type Rational } from '../math/rational';
 import type { Rng } from '../math/rng';
 import type { Part, Task } from './types';
 
@@ -72,3 +72,14 @@ export const lcm = (a: number, b: number) => {
 };
 
 export const fracText = (n: number, d: number) => `${n}/${d}`;
+
+/** Euro-Betrag: ganze Euro ohne, sonst immer mit zwei Nachkommastellen (0,50 €, nicht 0,5 €). */
+export function money(x: number | Rational): string {
+  const v = typeof x === 'number' ? r(Math.round(x * 100), 100) : x;
+  if (v.d === 1) return `${fmt(v)} €`;
+  const s = fmt(roundTo(v, 2));
+  return `${s.split(',')[1]?.length === 1 ? s + '0' : s} €`;
+}
+
+/** Hochgestellte Zahl für Potenzen wie 1,1³. */
+export const sup = (n: number) => String(n).replace(/\d/g, (c) => '⁰¹²³⁴⁵⁶⁷⁸⁹'[Number(c)]);
