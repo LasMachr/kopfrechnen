@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
   import { app } from '../lib/app.svelte';
-  import { derive } from '../lib/learn/derive';
+  import { derive, TEST_PASS, TEST_TASKS } from '../lib/learn/derive';
   import { newRoundData, Round, ROUND_MS, roundsOnDay, type CurrentTask, type Feedback, type RoundData, type RoundMode, type RoundSummary } from '../lib/learn/round';
   import { chapterById, chapterOfLevel } from '../lib/chapters';
   import { format } from '../lib/math/rational';
@@ -34,6 +34,7 @@
   let summary = $state.raw<RoundSummary | null>(null);
   let calmShown = $state(false);
   let saveError = $state(false);
+  let taskCount = $state(0);
 
   let taskStart = 0;
   let interrupted = false;
@@ -107,6 +108,7 @@
   }
 
   function loadNext() {
+    taskCount = round.data.taskIndex;
     const step = round.next();
     if (step.type === 'card') {
       cardId = step.cardId;
@@ -232,7 +234,11 @@
   const solution = (c: CurrentTask) => c.task.answerText ?? format(c.task.answer);
   const secs = (ms: number) => (ms / 1000).toLocaleString('de-DE', { maximumFractionDigits: 1, minimumFractionDigits: 1 });
   const levelName = (id: string) => levelById.get(id)?.name ?? id;
-  const modeLabel = $derived(roundMode.kind === 'chapter' ? (chapterById.get(roundMode.chapter)?.name ?? '') : roundMode.kind === 'mistakes' ? 'Falsche Antworten' : 'Mischrunde');
+  const isTest = $derived(roundMode.kind === 'test');
+  const modeLabel = $derived(
+    roundMode.kind === 'chapter' ? (chapterById.get(roundMode.chapter)?.name ?? '') : roundMode.kind === 'test' ? `Kapiteltest · ${chapterById.get(roundMode.chapter)?.name ?? ''}` : roundMode.kind === 'mistakes' ? 'Falsche Antworten' : 'Mischrunde'
+  );
+  const testPassed = $derived(!!summary && summary.count >= TEST_TASKS && summary.correct >= TEST_PASS);
   /** Neu offene Abschnitte, aber nicht der erste eines Kapitels (der ist immer offen) */
   const openedSections = $derived(summary ? summary.newlyUnlocked.filter((id) => chapterOfLevel.get(id)?.sections[0] !== id) : []);
 </script>
@@ -242,7 +248,7 @@
     <div class="topbar">
       <button class="link" onclick={endEarly}>Beenden</button>
       <span class="focus muted">{modeLabel}</span>
-      <div class="bar" aria-hidden="true"><div class="fill" style:width="{Math.min(100, (elapsed / ROUND_MS) * 100)}%"></div></div>
+      <div class="bar" aria-hidden="true"><div class="fill" style:width="{isTest ? Math.min(100, (taskCount / TEST_TASKS) * 100) : Math.min(100, (elapsed / ROUND_MS) * 100)}%"></div></div>
     </div>
   {/if}
 
@@ -329,9 +335,12 @@
       </div>
     {:else}
       <div class="end scroll">
-        <h1>Runde fertig</h1>
+        <h1>{isTest ? (testPassed ? 'Test bestanden' : 'Test nicht bestanden') : 'Runde fertig'}</h1>
         <p class="muted">{modeLabel}</p>
         <p class="muted">{summary.count} Aufgaben, davon {summary.correct} richtig.</p>
+        {#if isTest}
+          <p>{testPassed ? 'Das Kapitel gilt als geübt, das nächste ist offen.' : summary.count < TEST_TASKS ? 'Der Test wurde vorzeitig beendet.' : `Zum Bestehen braucht es ${TEST_PASS} von ${TEST_TASKS}. Übe das Kapitel weiter, morgen geht der Test wieder.`}</p>
+        {/if}
         {#if summary.newlySure.length}
           <h2>Neu sicher</h2>
           <p class="sure">{summary.newlySure.slice(0, 12).join(', ')}{summary.newlySure.length > 12 ? ` und ${summary.newlySure.length - 12} weitere` : ''}</p>
@@ -348,9 +357,11 @@
         {/if}
       </div>
       <div class="grow"></div>
-      <button class="btn primary big" onclick={again}>Noch eine Runde</button>
-      <div class="gap"></div>
-      <button class="btn" onclick={onexit}>Fertig</button>
+      {#if !isTest}
+        <button class="btn primary big" onclick={again}>Noch eine Runde</button>
+        <div class="gap"></div>
+      {/if}
+      <button class={isTest ? 'btn primary big' : 'btn'} onclick={onexit}>Fertig</button>
     {/if}
   {/if}
 

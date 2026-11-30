@@ -19,8 +19,10 @@ export interface Attempt {
   solution?: string;
   /** erste Abfrage dieser Aufgabe in der Runde (keine Wiederholung, nicht gerade eingeführt). Für „Geübt“. Ältere Einträge haben das Feld nicht. */
   firstInRound?: boolean;
-  /** Kapitel- oder Mischrunde, nur zur Auswertung */
-  mode?: 'chapter' | 'mixed' | 'mistakes';
+  /** Rundenart. 'test' = Kapiteltest */
+  mode?: 'chapter' | 'mixed' | 'mistakes' | 'test';
+  /** beim Kapiteltest: welches Kapitel */
+  testChapter?: number;
 }
 
 export interface Placement {
@@ -91,6 +93,8 @@ export interface LevelState {
 }
 
 export interface ChapterState {
+  /** Kapiteltest bestanden (Zeitpunkt), sonst null */
+  testPassedAt: number | null;
   /** in einer Kapitelrunde angefangen */
   studied: boolean;
   /** erste Antwort in einer Kapitelrunde */

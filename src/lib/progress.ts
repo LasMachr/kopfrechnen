@@ -82,6 +82,22 @@ export function upcomingChapter(d: Derived, now = Date.now()): { chapter: Chapte
   return null;
 }
 
+/**
+ * Kapiteltest möglich? Für Pflicht-Kapitel, die noch nicht geübt sind und offen sind oder als nächstes
+ * öffnen würden. Höchstens ein Versuch pro Kapitel und Tag.
+ */
+export function canTest(d: Derived, c: Chapter, attempts: Attempt[], now = Date.now()): boolean {
+  if (c.optional || chapterDone(d, c)) return false;
+  const firstLocked = CORE.find((x) => !chapterOpen(d, x.id, now));
+  if (!chapterOpen(d, c.id, now) && firstLocked?.id !== c.id) return false;
+  return !testedToday(attempts, c.id, now);
+}
+
+export function testedToday(attempts: Attempt[], chapter: number, now = Date.now()): boolean {
+  const today = dayKey(now);
+  return attempts.some((a) => a.mode === 'test' && a.testChapter === chapter && dayKey(a.ts) === today);
+}
+
 /** Datum als „Montag, 7. Dezember“. */
 export function dayText(ts: number): string {
   return new Date(ts).toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' });
@@ -134,7 +150,7 @@ export function roundsBeforeToday(attempts: Attempt[], now: number, n = 2): stri
   return [...seen.values()].sort((x, y) => x.ts - y.ts).slice(-n).map((x) => x.mode);
 }
 
-const slotOf = (mode: string): Slot => (mode === 'chapter' ? 'learn' : 'review');
+const slotOf = (mode: string): Slot => (mode === 'chapter' || mode === 'test' ? 'learn' : 'review');
 
 /** Kapitel zum Vertiefen: das zuletzt angefangene offene Kapitel, das noch nicht ganz sitzt. */
 export function deepenChapter(d: Derived, now: number): Chapter | null {

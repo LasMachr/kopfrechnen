@@ -4,7 +4,7 @@ import { newItemState } from '../src/lib/learn/derive';
 import { mistakeKeys, newRoundData, recentLevels, Round } from '../src/lib/learn/round';
 import type { Attempt } from '../src/lib/learn/types';
 import { CHAPTERS } from '../src/lib/chapters';
-import { recommend, upcomingChapter } from '../src/lib/progress';
+import { canTest, recommend, upcomingChapter } from '../src/lib/progress';
 import { createRng } from '../src/lib/math/rng';
 import { format } from '../src/lib/math/rational';
 import { itemByKey, levelById } from '../src/lib/tasks';
@@ -299,5 +299,53 @@ describe('Abwechslung', () => {
     }
     expect(prompts.length).toBeGreaterThan(10);
     expect(new Set(prompts).size).toBe(prompts.length);
+  });
+});
+
+describe('Kapiteltest', () => {
+  /** Einen Kapiteltest mit der echten Runde durchspielen, `wrong` Antworten falsch. */
+  function runTest(chapter: number, attempts: Attempt[], now: number, wrong: number, seed = 3): Attempt[] {
+    const rng = createRng(seed);
+    const d = derive(attempts, []);
+    const r = new Round(newRoundData(d, now, 0, rng, { mode: { kind: 'test', chapter } }), d, rng);
+    const out: Attempt[] = [];
+    for (let i = 0; i < 40; i++) {
+      const step = r.next();
+      if (step.type === 'end') break;
+      expect(step.type).toBe('task'); // keine Tipp-Karten im Test
+      if (step.type !== 'task') break;
+      const raw = i < wrong ? '999999' : step.current.task.choices ? String(step.current.task.answer.n) : format(step.current.task.answer, { group: false }).replace('−', '-');
+      out.push(r.answer(raw, 2000, false, now + i * 1000).attempt);
+    }
+    return out;
+  }
+
+  it('12 Aufgaben aus allen Abschnitten, bei 11 richtigen ist das Kapitel geübt und das nächste sofort offen', () => {
+    const base = practice('1.A', T0); // Kapitel 1 geübt, aber noch keine 4 Tage
+    const now = T0 + DAY;
+    const ch2 = CHAPTERS[1].id;
+    const ch3 = CHAPTERS[2].id;
+    expect(chapterOpen(derive(base, []), ch2, now)).toBe(false);
+    const test = runTest(ch2, base, now, 1);
+    expect(test.length).toBe(12);
+    expect(new Set(test.map((a) => a.levelId))).toEqual(new Set(CHAPTERS[1].sections));
+    const d = derive([...base, ...test], []);
+    expect(chapterOpen(d, ch2, now)).toBe(true);
+    expect(CHAPTERS[1].sections.every((s) => d.levels.get(s)!.everPracticed)).toBe(true);
+    expect(chapterOpen(d, ch3, now + 1000)).toBe(true);
+  });
+
+  it('mit 2 Fehlern nicht bestanden, und nur ein Versuch pro Tag', () => {
+    const base = practice('1.A', T0);
+    const now = T0 + DAY;
+    const ch2 = CHAPTERS[1];
+    const test = runTest(ch2.id, base, now, 2);
+    const d = derive([...base, ...test], []);
+    expect(d.chapters.get(ch2.id)!.testPassedAt).toBeNull();
+    expect(chapterOpen(d, ch2.id, now)).toBe(false);
+    expect(canTest(d, ch2, [...base, ...test], now + 1000)).toBe(false);
+    expect(canTest(d, ch2, [...base, ...test], now + DAY)).toBe(true);
+    // weiter hinten liegende Kapitel sind nicht testbar
+    expect(canTest(d, CHAPTERS[3], [...base, ...test], now)).toBe(false);
   });
 });

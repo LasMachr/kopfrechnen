@@ -79,7 +79,7 @@
   }
 
   function exitRound() {
-    app.screen = roundFrom === 'chapter' && roundMode.kind === 'chapter' ? 'chapter' : roundFrom === 'mistakes' ? 'mistakes' : 'home';
+    app.screen = roundFrom === 'chapter' && (roundMode.kind === 'chapter' || roundMode.kind === 'test') ? 'chapter' : roundFrom === 'mistakes' ? 'mistakes' : 'home';
   }
 
   async function skipPlacement() {
@@ -112,7 +112,7 @@
 {:else if app.screen === 'welcome'}
   <Welcome onstart={() => (app.screen = 'placement')} onskip={skipPlacement} />
 {:else if app.screen === 'placement'}
-  <PlacementScreen ondone={() => (app.screen = 'placement-result')} />
+  <PlacementScreen ondone={() => (app.screen = 'placement-result')} oncancel={() => (app.derived?.placementDone ? (app.screen = 'progress') : skipPlacement())} />
 {:else if app.screen === 'placement-result'}
   <PlacementResult onclose={() => (app.screen = 'home')} />
 {:else if app.screen === 'placement-review'}
@@ -130,7 +130,7 @@
 {:else if app.screen === 'mistakes'}
   <MistakesScreen onback={() => (app.screen = 'home')} onstart={() => go({ kind: 'mistakes' })} />
 {:else if app.screen === 'chapter'}
-  <ChapterScreen id={chapterId} onback={() => (app.screen = 'home')} onstart={() => startChapter(chapterId)} />
+  <ChapterScreen id={chapterId} onback={() => (app.screen = 'home')} onstart={() => startChapter(chapterId)} ontest={() => go({ kind: 'test', chapter: chapterId })} />
 {:else if app.screen === 'round'}
   {#key roundKey}
     <RoundScreen resume={resumeData} mode={roundMode} onexit={exitRound} />

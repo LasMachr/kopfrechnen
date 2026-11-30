@@ -3,12 +3,12 @@
   import { chapterById } from '../lib/chapters';
   import { median } from '../lib/learn/derive';
   import { currentSection, dueKeys } from '../lib/learn/round';
-  import { chapterLock, chapterStarted, dayText, needsReview, sectionStatus, STATUS_LABEL, sureShare } from '../lib/progress';
+  import { canTest, chapterLock, chapterStarted, testedToday, dayText, needsReview, sectionStatus, STATUS_LABEL, sureShare } from '../lib/progress';
   import { itemByKey, levelById } from '../lib/tasks';
   import { detectSlip, parseInput } from '../lib/math/answer';
   import TipCard from '../components/TipCard.svelte';
 
-  let { id, onback, onstart }: { id: number; onback: () => void; onstart: () => void } = $props();
+  let { id, onback, onstart, ontest }: { id: number; onback: () => void; onstart: () => void; ontest: () => void } = $props();
 
   const d = $derived(app.derived!);
   const c = $derived(chapterById.get(id)!);
@@ -20,6 +20,9 @@
   const due = $derived(dueKeys(d, Date.now(), id).length);
   const current = $derived(currentSection(d, id));
   const lock = $derived(chapterLock(d, c));
+  const testable = $derived(canTest(d, c, app.attempts));
+  const testDone = $derived(!c.optional && testedToday(app.attempts, c.id));
+  const passedAt = $derived(d.chapters.get(id)?.testPassedAt ?? null);
 
   const nums = [2, 3, 4, 5, 6, 7, 8, 9, 10];
   const boxOf = (a: number, b: number) => d.items.get(`1.1:${a}x${b}`)?.box ?? 0;
@@ -143,6 +146,16 @@
       {:else}
         <button class="btn primary big" onclick={onstart}>Starten · 3 Min.</button>
       {/if}
+      {#if testable}
+        <div class="testbox">
+          <p class="small"><b>Kannst du das schon?</b> Im Kapiteltest kommen 12 Aufgaben aus allen Abschnitten, ohne Zeitdruck. Bei 11 richtigen gilt das Kapitel als geübt{lock ? ' und öffnet' : ''}, und das nächste öffnet sofort.</p>
+          <button class="btn" onclick={ontest}>Kapiteltest machen</button>
+        </div>
+      {:else if passedAt}
+        <p class="muted small">Kapiteltest bestanden.</p>
+      {:else if testDone}
+        <p class="muted small">Kapiteltest heute schon gemacht. Morgen geht es wieder.</p>
+      {/if}
     {:else}
       {#if id === 1}
         <h2>Einmaleins-Raster</h2>
@@ -213,6 +226,15 @@
 </div>
 
 <style>
+  .testbox {
+    margin-top: 16px;
+    padding: 12px 14px;
+    border-radius: 12px;
+    border: 1px solid var(--line, rgba(127, 127, 127, 0.3));
+  }
+  .testbox p {
+    margin: 0 0 10px;
+  }
   .locknote {
     padding: 12px 14px;
     border-radius: 12px;

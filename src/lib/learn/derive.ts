@@ -1,4 +1,4 @@
-import { CHAPTERS, previousSection } from '../chapters';
+import { CHAPTERS, chapterById, previousSection } from '../chapters';
 import { LEVELS, itemByKey, levelById, levelOfItem } from '../tasks';
 import type { Level } from '../tasks';
 import type { Attempt, ChapterState, Derived, ItemState, LevelState, Placement } from './types';
@@ -150,6 +150,8 @@ export function derive(attempts: Attempt[], placements: Placement[]): Derived {
   const placementUnlocked = new Set<string>();
   let baselineMs = 0;
 
+  const passes = testPasses(attempts);
+  const testPassed = new Map<number, number>();
   type Ev = { ts: number; p?: Placement; a?: Attempt };
   const events: Ev[] = [...placements.map((p) => ({ ts: p.ts, p })), ...attempts.filter((a) => a.kind === 'round').map((a) => ({ ts: a.ts, a }))];
   // gleiche Zeit: Einstufung zuerst, dann in Speicher-Reihenfolge (eindeutig, unabhängig von der Ladereihenfolge)
@@ -174,6 +176,20 @@ export function derive(attempts: Attempt[], placements: Placement[]): Derived {
       continue;
     }
     applyAttempt(ev.a!, items, levels);
+    const passed = passes.get(ev.a!);
+    if (passed !== undefined && !testPassed.has(passed)) {
+      // Kapiteltest bestanden: alle Abschnitte gelten als geübt und als gelernt (kommen in die Mischrunde)
+      testPassed.set(passed, ev.ts);
+      for (const sid of chapterById.get(passed)?.sections ?? []) {
+        const ls = levels.get(sid);
+        if (!ls) continue;
+        ls.started = true;
+        ls.studied = true;
+        if (ls.studiedSince === null) ls.studiedSince = ev.ts;
+        ls.practiced = true;
+        ls.everPracticed = true;
+      }
+    }
   }
 
   // Freischalten: Abschnitte eines Kapitels der Reihe nach, der nächste öffnet, sobald der vorige „Geübt“ ist.
@@ -184,7 +200,29 @@ export function derive(attempts: Attempt[], placements: Placement[]): Derived {
     const prevDone = prev === null || levels.get(prev)!.everPracticed || levels.get(prev)!.everMastered;
     ls.unlocked = placementUnlocked.has(l.id) || ls.studied || prevDone;
   }
-  return { items, levels, chapters: chapterStates(levels), baselineMs, placementDone: placements.length > 0 };
+  return { items, levels, chapters: chapterStates(levels, testPassed), baselineMs, placementDone: placements.length > 0 };
+}
+
+/** Kapiteltest: so viele Aufgaben, so viele davon richtig zum Bestehen. */
+export const TEST_TASKS = 12;
+export const TEST_PASS = 11;
+
+/** Bestandene Kapiteltests: Antwort, mit der der Test bestanden ist → Kapitel. */
+function testPasses(attempts: Attempt[]): Map<Attempt, number> {
+  const rounds = new Map<string, Attempt[]>();
+  for (const a of attempts) {
+    if (a.kind !== 'round' || a.mode !== 'test' || a.testChapter === undefined) continue;
+    const list = rounds.get(a.roundId) ?? [];
+    list.push(a);
+    rounds.set(a.roundId, list);
+  }
+  const out = new Map<Attempt, number>();
+  for (const list of rounds.values()) {
+    if (list.length < TEST_TASKS || list.filter((a) => a.correct).length < TEST_PASS) continue;
+    const last = list.reduce((x, y) => (y.ts > x.ts || (y.ts === x.ts && (y.id ?? 0) > (x.id ?? 0)) ? y : x));
+    out.set(last, last.testChapter!);
+  }
+  return out;
 }
 
 /** So oft muss eine falsche Aufgabe richtig sein, bis sie den Fehler-Ordner verlässt. */
@@ -198,15 +236,15 @@ export const CHAPTER_DAYS = 4;
  * und vor mindestens 4 Tagen angefangen wurde. Vertiefungen öffnen, sobald ihr Pflicht-Kapitel „Geübt“ ist.
  * Ein schon angefangenes Kapitel bleibt immer offen.
  */
-function chapterStates(levels: Map<string, LevelState>): Map<number, ChapterState> {
+function chapterStates(levels: Map<string, LevelState>, testPassed: Map<number, number>): Map<number, ChapterState> {
   const out = new Map<number, ChapterState>();
-  const info = new Map<number, { done: boolean; startedAt: number | null }>();
+  const info = new Map<number, { done: boolean; startedAt: number | null; tested: boolean }>();
   for (const c of CHAPTERS) {
     const ls = c.sections.map((s) => levels.get(s)!);
     const starts = ls.map((l) => l.studiedSince).filter((t): t is number => t !== null);
-    info.set(c.id, { done: ls.every((l) => l.everPracticed || l.everMastered), startedAt: starts.length ? Math.min(...starts) : null });
+    info.set(c.id, { done: ls.every((l) => l.everPracticed || l.everMastered), startedAt: starts.length ? Math.min(...starts) : null, tested: testPassed.has(c.id) });
   }
-  let prev: { done: boolean; startedAt: number | null } | null = null;
+  let prev: { done: boolean; startedAt: number | null; tested: boolean } | null = null;
   for (const c of CHAPTERS) {
     const me = info.get(c.id)!;
     const studied = c.sections.some((s) => levels.get(s)!.studied);
@@ -216,10 +254,11 @@ function chapterStates(levels: Map<string, LevelState>): Map<number, ChapterStat
     } else {
       if (!prev) readyAt = 0;
       else if (!prev.done) readyAt = null;
-      else readyAt = prev.startedAt === null ? 0 : addDays(prev.startedAt, CHAPTER_DAYS);
+      // Kapiteltest bestanden: keine Wartezeit, das nächste Kapitel öffnet sofort
+      else readyAt = prev.startedAt === null || prev.tested ? 0 : addDays(prev.startedAt, CHAPTER_DAYS);
       prev = me;
     }
-    out.set(c.id, { studied, startedAt: me.startedAt, readyAt });
+    out.set(c.id, { studied, startedAt: me.startedAt, readyAt, testPassedAt: testPassed.get(c.id) ?? null });
   }
   return out;
 }

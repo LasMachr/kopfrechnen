@@ -4,7 +4,7 @@ import type { Rng } from '../math/rng';
 import { CHAPTERS, chapterById, chapterOfLevel } from '../chapters';
 import { LEVELS, cardById, itemByKey, levelById } from '../tasks';
 import type { Level, Task } from '../tasks';
-import { applyAttempt, dayKey, fastThreshold, isDue, median } from './derive';
+import { applyAttempt, dayKey, fastThreshold, isDue, median, TEST_TASKS } from './derive';
 import type { Attempt, Derived } from './types';
 
 /** Kurze Runden: lieber mehrere hintereinander als eine lange. */
@@ -29,11 +29,11 @@ export interface Requeue {
 export interface CurrentTask {
   task: Task;
   first: boolean;
-  source: 'requeue' | 'intro' | 'due' | 'new' | 'practice' | 'mastered' | 'extra' | 'mistake';
+  source: 'requeue' | 'intro' | 'due' | 'new' | 'practice' | 'mastered' | 'extra' | 'mistake' | 'test';
 }
 
 /** Kapitelrunde: nur Aufgaben aus einem Kapitel, Neues aus dem aktuellen Abschnitt. Mischrunde: nur Wiederholung aus Abschnitten, die schon in einer Kapitelrunde gelernt wurden. */
-export type RoundMode = { kind: 'chapter'; chapter: number } | { kind: 'mixed' } | { kind: 'mistakes' };
+export type RoundMode = { kind: 'chapter'; chapter: number } | { kind: 'mixed' } | { kind: 'mistakes' } | { kind: 'test'; chapter: number };
 
 /** Alles, was zu einer laufenden Runde gehört. Reines JSON, damit es nach jeder Antwort gespeichert werden kann. */
 export interface RoundData {
@@ -73,6 +73,8 @@ export interface RoundData {
   current: CurrentTask | null;
   results: { key: string; levelId: string; correct: boolean; ms: number | null; first: boolean }[];
   boxesBefore: Record<string, number>;
+  /** Kapiteltest: die festen Aufgaben-IDs in ihrer Reihenfolge */
+  testPlan?: string[];
   /** zuletzt gestellte Aufgaben, damit sich nichts wörtlich wiederholt */
   recentPrompts?: string[];
   /** Schwierigkeitsstufen bei Rundenbeginn (fehlt bei älteren Runden) */
@@ -119,7 +121,7 @@ export function recentLevels(derived: Derived): Set<string> {
 
 /** Level-IDs, aus denen eine Runde Aufgaben nimmt: das Kapitel oder, in der Mischrunde, alles schon Gelernte. */
 export function levelsOfMode(mode: RoundMode | undefined, derived: Derived): Set<string> {
-  if (mode?.kind === 'chapter') return new Set(chapterById.get(mode.chapter)?.sections ?? []);
+  if (mode?.kind === 'chapter' || mode?.kind === 'test') return new Set(chapterById.get(mode.chapter)?.sections ?? []);
   if (mode?.kind === 'mistakes') return new Set(LEVELS.map((l) => l.id));
   return learnedLevels(derived);
 }
@@ -128,7 +130,7 @@ export function levelsOfMode(mode: RoundMode | undefined, derived: Derived): Set
 export function itemAllowed(derived: Derived, mode: RoundMode | undefined, key: string): boolean {
   const st = derived.items.get(key);
   if (!st) return false;
-  if (mode?.kind === 'chapter') return true;
+  if (mode?.kind === 'chapter' || mode?.kind === 'test') return true;
   if (mode?.kind === 'mistakes') return st.mistake !== null;
   return st.everCorrect;
 }
@@ -169,10 +171,30 @@ export function currentSection(derived: Derived, chapter: number): string | null
   return null;
 }
 
+/**
+ * Kapiteltest: 12 Aufgaben, gleichmäßig über die Abschnitte verteilt, jede Aufgabe nur einmal.
+ * Rechenwege auf mittlerer Stufe, keine Tipp-Karten, keine Zeitgrenze.
+ */
+export function makeTestPlan(chapter: number, rng: Rng): string[] {
+  const sections = chapterById.get(chapter)?.sections ?? [];
+  const pools = sections.map((s) => [...(levelById.get(s)?.items ?? [])].map((it) => it.key));
+  const plan: string[] = [];
+  let guard = 0;
+  while (plan.length < TEST_TASKS && guard++ < 500) {
+    const pool = pools[plan.length % pools.length];
+    if (!pool?.length) break;
+    const fresh = pool.filter((k) => !plan.includes(k) || itemByKey.get(k)!.type === 'subtype');
+    // Rechenwege dürfen mehrfach vorkommen (jedes Mal eine neue Aufgabe), aber nicht direkt hintereinander
+    const options = fresh.filter((k) => k !== plan[plan.length - 1]);
+    plan.push(rng.pick(options.length ? options : pool));
+  }
+  return plan;
+}
+
 export function newRoundData(derived: Derived, now: number, roundsToday: number, rng: Rng, opts: RoundOptions = {}): RoundData {
   const allowed = levelsOfMode(opts.mode, derived);
   const due =
-    opts.mode?.kind === 'mistakes'
+    opts.mode?.kind === 'mistakes' || opts.mode?.kind === 'test'
       ? []
       : [...derived.items.values()].filter((s) => isDue(s, now) && allowed.has(s.key.slice(0, 3)) && itemAllowed(derived, opts.mode, s.key));
   if (roundsToday >= 1) due.sort((a, b) => a.lastSeen - b.lastSeen);
@@ -186,6 +208,7 @@ export function newRoundData(derived: Derived, now: number, roundsToday: number,
     if (s.recent.length) recentBefore[s.key] = s.recent.filter(Boolean).length / s.recent.length;
   }
   const levels = [...derived.levels.values()];
+  const testPlan = opts.mode?.kind === 'test' ? makeTestPlan(opts.mode.chapter, rng) : undefined;
   const seenCards = new Set<string>(opts.seenCards ?? []);
   return {
     id: `r${now.toString(36)}${Math.floor(rng.next() * 1e6).toString(36)}`,
@@ -222,6 +245,7 @@ export function newRoundData(derived: Derived, now: number, roundsToday: number,
     boxesBefore,
     tiersBefore,
     recentBefore,
+    testPlan,
     masteredBefore: levels.filter((l) => l.mastered).map((l) => l.id),
     unlockedBefore: levels.filter((l) => l.unlocked).map((l) => l.id)
   };
@@ -254,8 +278,9 @@ export class Round {
     return this.allowed.has(l.id);
   }
 
+  /** Der Kapiteltest hat keine Zeitgrenze, alle anderen Runden 3 Minuten. */
   get timeUp(): boolean {
-    return this.data.elapsedMs >= ROUND_MS;
+    return this.data.mode?.kind !== 'test' && this.data.elapsedMs >= ROUND_MS;
   }
 
   /** Nächster Schritt: Tipp-Karte, Aufgabe oder Ende. */
@@ -263,6 +288,10 @@ export class Round {
     const d = this.data;
     if (d.pendingCard) return { type: 'card', cardId: d.pendingCard };
     if (d.current) return { type: 'task', current: d.current };
+    if (d.mode?.kind === 'test') {
+      const key = d.testPlan?.[d.taskIndex];
+      return key ? this.serve(key, false, 'test', { tier: 1, noCard: true }) : { type: 'end' };
+    }
     if (d.afterCard) {
       const a = d.afterCard;
       d.afterCard = null;
@@ -519,10 +548,10 @@ export class Round {
     }
   }
 
-  private serve(key: string, first: boolean, source: CurrentTask['source']): Step {
+  private serve(key: string, first: boolean, source: CurrentTask['source'], opt: { tier?: number; noCard?: boolean } = {}): Step {
     const def = itemByKey.get(key)!;
     // Wichtige Tricks kommen vorab: Hat diese Aufgabe eine noch nie gezeigte Tipp-Karte, erst die Karte.
-    if (!this.data.seenCards.includes(def.card)) {
+    if (!opt.noCard && !this.data.seenCards.includes(def.card)) {
       const level = levelById.get(def.key.slice(0, 3))!;
       this.data.pendingCardNewLevel = !level.cards.some((c) => this.data.seenCards.includes(c.id));
       this.data.pendingCard = def.card;
@@ -530,7 +559,7 @@ export class Round {
       this.data.afterCard = { key, first, source };
       return { type: 'card', cardId: def.card };
     }
-    const tier = this.derived.items.get(key)?.tier ?? 0;
+    const tier = opt.tier !== undefined && def.tiers ? Math.min(opt.tier, def.tiers - 1) : (this.derived.items.get(key)?.tier ?? 0);
     // Rechenwege: keine wörtlich gleiche Aufgabe zweimal in einer Runde (Fakten wiederholen sich absichtlich)
     const recent = (this.data.recentPrompts ??= []);
     const sig = (t: Task) => t.prompt + (t.table ? JSON.stringify(t.table.rows) : '');
@@ -578,7 +607,8 @@ export class Round {
       prompt: task.prompt,
       solution: task.answerText ?? format(task.answer),
       firstInRound,
-      mode: d.mode?.kind ?? 'mixed'
+      mode: d.mode?.kind ?? 'mixed',
+      ...(d.mode?.kind === 'test' ? { testChapter: d.mode.chapter } : {})
     };
     applyAttempt(attempt, this.derived.items, this.derived.levels);
 
@@ -593,7 +623,7 @@ export class Round {
       const type = typeOf(task.itemKey);
       showSteps = fast || !d.errorTypes.includes(type);
       if (!d.errorTypes.includes(type)) d.errorTypes.push(type);
-      if (d.triesInRound[task.itemKey] < 3 && !d.requeue.some((q) => q.key === task.itemKey)) {
+      if (d.mode?.kind !== 'test' && d.triesInRound[task.itemKey] < 3 && !d.requeue.some((q) => q.key === task.itemKey)) {
         d.requeue.push({ key: task.itemKey, at: d.taskIndex + 1 + this.rng.int(3, 5), tries: d.triesInRound[task.itemKey] });
       }
       const parsed = parseInput(raw);
