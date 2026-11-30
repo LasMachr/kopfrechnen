@@ -371,8 +371,12 @@ export class Round {
     if (dueLeft.length) return this.serve(dueLeft[0], true, 'due');
 
     // 8. Nichts fällig und nichts Neues: freies Üben mit eingeführten Fakten
-    const extra = this.extraKeys();
-    if (extra.length) return this.serve(this.rng.pick(this.unseen(extra)), false, 'extra');
+    // zuerst die schwächsten, die in dieser Runde noch nicht dran waren; sonst irgendeine eingeführte, noch nicht gestellte
+    const asked = new Set(d.results.map((r) => r.key));
+    let extra = this.extraKeys((k) => !asked.has(k), 12);
+    if (!extra.length) extra = [...this.derived.items.values()].filter((s) => s.box > 0 && this.allowed.has(s.key.slice(0, 3)) && !asked.has(s.key) && this.ok(s.key)).map((s) => s.key);
+    if (!extra.length) extra = this.extraKeys();
+    if (extra.length) return this.serve(this.rng.pick(extra), false, 'extra');
     return { type: 'end' };
   }
 

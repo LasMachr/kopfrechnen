@@ -188,6 +188,16 @@ export function derive(attempts: Attempt[], placements: Placement[]): Derived {
         if (ls.studiedSince === null) ls.studiedSince = ev.ts;
         ls.practiced = true;
         ls.everPracticed = true;
+        // Alle Aufgaben des Kapitels laufen ab morgen als Wiederholung mit (wie nach der Einstufung),
+        // damit Lücken, die der Test nicht gefunden hat, in der Mischrunde auffallen.
+        for (const it of levelById.get(sid)?.items ?? []) {
+          const st = items.get(it.key);
+          if (!st || st.box >= 2) continue;
+          st.box = 2;
+          st.due = addDays(ev.ts, 1);
+          st.lastSeen = ev.ts;
+          st.everCorrect = true;
+        }
       }
     }
   }

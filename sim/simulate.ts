@@ -43,7 +43,7 @@ const levelSlip = (levelId: string) => {
   return (STAGE_SLIP[levelId[0]] ?? 1) * extra;
 };
 
-class Learner {
+export class Learner {
   mem = new Map<string, Mem>();
   constructor(
     public p: Profile,
@@ -197,14 +197,14 @@ export const HABITS: Habit[] = [
 
 // ---------------- Antworten erzeugen ----------------
 
-function rightText(task: Task): string {
+export function rightText(task: Task): string {
   const a = task.answer;
   const cands = [format(a), a.d === 1 ? String(a.n) : `${a.n}/${a.d}`];
   if (task.kind === 'estimate') cands.unshift(String(Math.round(toNumber(a))));
   for (const c of cands) if (checkAnswer(c, a, task.kind)) return c;
   throw new Error(`Keine akzeptierte richtige Eingabe für ${task.itemKey} (${task.prompt})`);
 }
-function wrongText(task: Task): string {
+export function wrongText(task: Task): string {
   const v = toNumber(task.answer);
   const w = String(Math.round(v * 2 + 7));
   if (checkAnswer(w, task.answer, task.kind)) return String(Math.round(v * 3 + 101));

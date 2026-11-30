@@ -189,7 +189,8 @@ export function recommend(d: Derived, now: number, lastChapter: number | null, t
   // nur Lernen, beginnt der Tag mit Wiederholen.
   if (!today.length && canReview && before.length && before.every((m) => slotOf(m) === 'learn')) learned++;
   let reviewed = today.length - learned;
-  const reviews = today.filter((m) => slotOf(m) === 'review');
+  // Mischrunde und Fehler-Runde wechseln sich auch über Tage hinweg ab
+  const reviews = [...before, ...today].filter((m) => slotOf(m) === 'review');
   const lastReview = reviews[reviews.length - 1];
 
   const slot = nextSlot(learned, reviewed, canLearn, canReview);
