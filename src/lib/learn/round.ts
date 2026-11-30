@@ -17,6 +17,8 @@ export const MAX_NEW_PER_ROUND = 16;
 /** Mischrunde: so viel kommt aus den zuletzt gelernten Kapiteln, der Rest aus älteren. */
 export const RECENT_SHARE = 0.7;
 export const RECENT_CHAPTERS = 2;
+/** Nach Ablauf der Zeit keine Zusatzaufgaben mehr: Runden dauern wirklich 3 Minuten. */
+export const MAX_APPENDED = 0;
 
 export interface Requeue {
   key: string;
@@ -270,7 +272,8 @@ export class Round {
     if (this.timeUp) d.ending = true;
     if (d.ending) {
       const open = d.requeue.shift();
-      if (!open || d.appended >= 3) return { type: 'end' };
+      // Harte Grenze: nach 3 Minuten ist Schluss. Offene Fehler warten im Ordner „Falsche Antworten“.
+      if (!open || d.appended >= MAX_APPENDED) return { type: 'end' };
       d.appended++;
       return this.serve(open.key, false, 'requeue');
     }
@@ -357,25 +360,54 @@ export class Round {
 
   /**
    * Mischrunde: etwa 70 % aus den zuletzt gelernten zwei Kapiteln, der Rest aus älteren.
-   * In jeder Gruppe zuerst Fälliges, dann Üben, dann freie Wiederholung. Ist eine Gruppe leer, kommt die andere dran.
+   * Echt gemischt: Es kommt immer der Abschnitt dran, der in dieser Runde am seltensten war, nie derselbe
+   * wie eben (wenn es andere gibt), und innerhalb des Abschnitts möglichst ein anderer Aufgabentyp als eben.
+   * Im Abschnitt zuerst das Dringendste: Fälliges, dann Schwaches, dann freie Wiederholung.
    */
   private nextMixed(dueLeft: string[], practice: string[]): Step {
-    const d = this.data;
     const recent = recentLevels(this.derived);
-    const groups = this.rng.chance(RECENT_SHARE) ? [true, false] : [false, true];
+    // feste Quote statt Zufall: liegt der Anteil der neuen Kapitel unter 70 %, kommen sie dran, sonst die älteren
+    const done = this.data.results.length;
+    const fromRecent = this.data.results.filter((r) => recent.has(r.levelId)).length;
+    const groups = fromRecent < RECENT_SHARE * (done + 1) ? [true, false] : [false, true];
     for (const wantRecent of groups) {
       const inGroup = (k: string) => recent.has(k.slice(0, 3)) === wantRecent;
-      const due = dueLeft.filter(inGroup);
-      const prac = practice.filter(inGroup);
-      if (due.length && (!prac.length || this.rng.chance(0.7))) return this.serve(due[0], true, 'due');
-      if (prac.length) {
-        const key = this.weightedPick(prac);
-        return this.serve(key, !d.newThisRound.includes(key), 'practice');
-      }
-      const extra = this.extraKeys(inGroup);
-      if (extra.length) return this.serve(this.rng.pick(extra), false, 'extra');
+      const pick = this.pickMixed(dueLeft.filter(inGroup), practice.filter(inGroup), this.extraKeys(inGroup, 40));
+      if (pick) return this.serve(pick.key, pick.first, pick.source);
     }
     return { type: 'end' };
+  }
+
+  /** Wählt in der Mischrunde Abschnitt und Aufgabe so, dass sich die Themen abwechseln. */
+  pickMixed(due: string[], practice: string[], extra: string[]): { key: string; first: boolean; source: CurrentTask['source'] } | null {
+    const d = this.data;
+    const levelOf = (k: string) => k.slice(0, 3);
+    const levels = [...new Set([...due, ...practice, ...extra].map(levelOf))];
+    if (!levels.length) return null;
+    const served = new Map<string, number>();
+    for (const r of d.results) served.set(r.levelId, (served.get(r.levelId) ?? 0) + 1);
+    const last = d.results[d.results.length - 1];
+    const lastLevel = last?.levelId;
+    const lastType = last ? typeOf(last.key) : null;
+    const candidates = levels.length > 1 ? levels.filter((l) => l !== lastLevel) : levels;
+    const least = Math.min(...candidates.map((l) => served.get(l) ?? 0));
+    const level = this.rng.pick(candidates.filter((l) => (served.get(l) ?? 0) === least));
+    // anderer Aufgabentyp als eben, wenn möglich
+    const vary = (keys: string[]) => {
+      const inLevel = keys.filter((k) => levelOf(k) === level);
+      const other = inLevel.filter((k) => typeOf(k) !== lastType);
+      return other.length ? other : inLevel;
+    };
+    const dueL = vary(due);
+    const pracL = vary(practice);
+    const extraL = vary(extra);
+    if (dueL.length && (!pracL.length || this.rng.chance(0.7))) return { key: dueL[0], first: true, source: 'due' };
+    if (pracL.length) {
+      const key = this.weightedPick(pracL);
+      return { key, first: !d.newThisRound.includes(key), source: 'practice' };
+    }
+    if (extraL.length) return { key: this.rng.pick(extraL.slice(0, 6)), first: false, source: 'extra' };
+    return null;
   }
 
   /**
@@ -393,7 +425,7 @@ export class Round {
     return keys;
   }
 
-  extraKeys(filter: (key: string) => boolean = () => true): string[] {
+  extraKeys(filter: (key: string) => boolean = () => true, limit = 12): string[] {
     const keys: string[] = [];
     for (const l of LEVELS) {
       const ls = this.derived.levels.get(l.id)!;
@@ -408,7 +440,7 @@ export class Round {
     }
     // die schwächsten zuerst
     keys.sort((a, b) => this.derived.items.get(a)!.box - this.derived.items.get(b)!.box);
-    return keys.slice(0, 12);
+    return keys.slice(0, limit);
   }
 
   private weightedPick(keys: string[]): string {

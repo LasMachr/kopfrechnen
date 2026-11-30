@@ -149,6 +149,50 @@ describe('Mischrunde', () => {
   });
 });
 
+describe('Mischrunde wirklich gemischt', () => {
+  // gelernt: Plus & Minus, kleines Einmaleins (viele fällige Fakten), Malnehmen, Teilen, Kommazahlen
+  const attempts: Attempt[] = [...practice('1.A', T0), ...practice('1.1', T0 + 5 * DAY), ...practice('1.3', T0 + 10 * DAY), ...practice('1.C', T0 + 15 * DAY), ...practice('1.B', T0 + 20 * DAY)];
+  const allCards = [...new Set(['1.A', '1.1', '1.3', '1.C', '1.B'].flatMap((l) => levelById.get(l)!.items.map((it) => it.card)))];
+  const now = T0 + 60 * DAY;
+
+  it('nie zweimal hintereinander derselbe Abschnitt, jeder Abschnitt kommt vor', () => {
+    for (const seed of [1, 5, 17, 42]) {
+      const rng = createRng(seed);
+      const d = derive(attempts, []);
+      const data = newRoundData(d, now, 0, rng, { mode: { kind: 'mixed' }, seenCards: allCards });
+      expect(data.dueAtStart).toBeGreaterThan(60);
+      const r = new Round(data, d, rng);
+      const levels: string[] = [];
+      for (let i = 0; i < 40; i++) {
+        const step = r.next();
+        if (step.type !== 'task') break;
+        levels.push(step.current.task.levelId);
+        r.answer(format(step.current.task.answer, { group: false }), 2000, false, now + i * 4000);
+      }
+      expect(levels.length).toBe(40);
+      for (let i = 1; i < levels.length; i++) expect(levels[i]).not.toBe(levels[i - 1]);
+      for (const l of ['1.A', '1.1', '1.3', '1.C', '1.B']) expect(levels.filter((x) => x === l).length).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  it('endet nach 3 Minuten, auch wenn noch viel fällig ist', () => {
+    const rng = createRng(9);
+    const d = derive(attempts, []);
+    const r = new Round(newRoundData(d, now, 0, rng, { mode: { kind: 'mixed' }, seenCards: allCards }), d, rng);
+    let n = 0;
+    for (;;) {
+      const step = r.next();
+      if (step.type !== 'task') break;
+      // jede zweite Antwort falsch, damit Fehler zum Wiederholen offen sind
+      r.answer(n % 2 ? '99999' : format(step.current.task.answer, { group: false }), 4000, false, now + n * 5000);
+      r.data.elapsedMs += 5000;
+      n++;
+      expect(n).toBeLessThan(200);
+    }
+    expect(r.data.elapsedMs).toBeLessThanOrEqual(3 * 60 * 1000 + 5000);
+  });
+});
+
 describe('Vertiefung', () => {
   it('freiwillige Kapitel öffnen nach ihrem Pflicht-Kapitel und blockieren nichts', () => {
     const attempts = [...practice('1.A', T0), ...practice('1.1', T0 + 5 * DAY)];
