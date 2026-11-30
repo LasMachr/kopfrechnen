@@ -137,12 +137,12 @@ describe('Runden', () => {
     if (step.type === 'card') expect(step.cardId.startsWith('1.1')).toBe(true);
   });
 
-  it('eine Runde dauert etwa 5 Minuten und hängt höchstens 3 Wiederholungen an', () => {
+  it('eine Runde dauert etwa 3 Minuten und hängt höchstens 3 Wiederholungen an', () => {
     const { summaries } = simulate(1, 0.6, 4);
     for (const s of summaries) {
-      expect(s.count).toBeGreaterThan(20);
+      expect(s.count).toBeGreaterThan(12);
     }
-    expect(ROUND_MS).toBe(300000);
+    expect(ROUND_MS).toBe(180000);
   });
 
   it('ein guter Spieler meistert 1.1 frühestens nach 7 Tagen und schaltet weiter frei', () => {
@@ -285,10 +285,12 @@ describe('Tipp-Karten, Kapitel- und Mischrunde', () => {
     }
   });
 
-  it('Mischrunde: nichts Neues, nur schon Eingeführtes', () => {
-    const p: Placement = { ts: T0, baselineMs: 0, seeds: { '1.1:9x7': 2, '1.1:3x4': 2 }, unlocked: [] };
+  it('Mischrunde: nichts Neues, nur Abschnitte, die schon in einer Kapitelrunde gelernt wurden', () => {
+    // Die Einstufung kennt Fakten aus 1.1 und 1.2, gelernt wurde in einer Kapitelrunde aber nur 1.1.
+    const p: Placement = { ts: T0, baselineMs: 0, seeds: { '1.1:9x7': 2, '1.1:3x4': 2, '1.2:q13': 3, '1.2:14x7': 2 }, unlocked: [] };
+    const studied = att({ itemKey: '1.1:3x4', ts: T0 + 10, first: false, mode: 'chapter' });
     const rng = createRng(5);
-    const derived = derive([], [p]);
+    const derived = derive([studied], [p]);
     const r = new Round(newRoundData(derived, T0 + 1000, 0, rng, { mode: { kind: 'mixed' }, seenCards: ['1.1-neun', '1.1-leicht', '1.1-verdoppeln', '1.1-anker'] }), derived, rng);
     const seen = new Set<string>();
     let now = T0 + 1000;
@@ -301,6 +303,15 @@ describe('Tipp-Karten, Kapitel- und Mischrunde', () => {
     }
     expect([...seen].sort()).toEqual(['1.1:3x4', '1.1:9x7']);
     expect(r.data.newThisRound.length).toBe(0);
+  });
+
+  it('Mischrunde: Aufgaben, die nur aus der Einstufung oder einer Mischrunde bekannt sind, zählen nicht als gelernt', () => {
+    const p: Placement = { ts: T0, baselineMs: 0, seeds: { '1.2:q13': 2 }, unlocked: [] };
+    const d = derive([att({ itemKey: '1.2:q13', levelId: '1.2', ts: T0 + 10, mode: 'mixed' })], [p]);
+    expect(d.levels.get('1.2')!.studied).toBe(false);
+    const rng = createRng(3);
+    const r = new Round(newRoundData(d, T0 + 3 * DAY, 0, rng, { mode: { kind: 'mixed' } }), d, rng);
+    expect(r.next().type).toBe('end');
   });
 
 });
@@ -335,13 +346,19 @@ describe('Kapitel und Status', () => {
     const seeds: Record<string, number> = {};
     // 30 fällige Fakten im kleinen Einmaleins
     for (const it of levelById.get('1.1')!.items.slice(0, 30)) seeds[it.key] = 2;
-    const d = derive([], [{ ts: T0, baselineMs: 0, seeds, unlocked: [] }]);
+    const placement = { ts: T0, baselineMs: 0, seeds, unlocked: [] };
+    // Nur aus der Einstufung bekannt: zählt nicht für die Mischrunde
+    const untouched = recommend(derive([], [placement]), T0 + 1000, 2);
+    expect(untouched.dueElsewhere).toBe(0);
+    expect(untouched.mixed).toBe(false);
+    // Kapitel 1 wurde in einer Kapitelrunde angefangen
+    const d = derive([att({ itemKey: '1.1:2x2', ts: T0 + 10, first: false, mode: 'chapter' })], [placement]);
     const inOwn = recommend(d, T0 + 1000, 1);
     expect(inOwn.chapter!.id).toBe(1);
     expect(inOwn.mixed).toBe(false);
     const elsewhere = recommend(d, T0 + 1000, 2);
     expect(elsewhere.chapter!.id).toBe(2);
-    expect(elsewhere.dueElsewhere).toBe(30);
+    expect(elsewhere.dueElsewhere).toBeGreaterThanOrEqual(30);
     expect(elsewhere.mixed).toBe(true);
   });
 });

@@ -65,6 +65,8 @@ export interface LevelState {
   practiced: boolean;
   everPracticed: boolean;
   pwindow: boolean[];
+  /** in einer Kapitelrunde gelernt (nicht nur aus der Einstufung oder einer Mischrunde bekannt). Nur solche Abschnitte kommen in die Mischrunde. */
+  studied: boolean;
 }
 
 export interface Derived {
