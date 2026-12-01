@@ -223,6 +223,8 @@ function testPasses(attempts: Attempt[]): Map<Attempt, number> {
   for (const a of attempts) {
     if (a.kind !== 'round' || a.mode !== 'test' || a.testChapter === undefined) continue;
     const list = rounds.get(a.roundId) ?? [];
+    // Nach einem Absturz kann dieselbe Aufgabe doppelt gespeichert sein: zählt einmal
+    if (list.some((b) => b.itemKey === a.itemKey && b.prompt === a.prompt)) continue;
     list.push(a);
     rounds.set(a.roundId, list);
   }
@@ -301,6 +303,22 @@ export function applyAttempt(a: Attempt, items: Map<string, ItemState>, levels: 
   if (a.mode === 'chapter') {
     ls.studied = true;
     if (ls.studiedSince === null) ls.studiedSince = a.ts;
+  }
+  // Kapiteltest: zählt nur als Ganzes (bestanden oder nicht). Einzelne Antworten führen nichts ein,
+  // ändern keine Fächer, Stufen oder „Geübt“. Nur bei schon gelernten Abschnitten wirken sie auf den Fehler-Ordner.
+  if (a.mode === 'test') {
+    if (!ls.studied || st.box === 0) return;
+    st.lastSeen = a.ts;
+    if (a.correct) {
+      st.everCorrect = true;
+      if (st.mistake && st.mistake.lastRound !== a.roundId) {
+        st.mistake.lastRound = a.roundId;
+        if (++st.mistake.fixes >= MISTAKE_FIXES) st.mistake = null;
+      }
+    } else {
+      st.mistake = { ts: a.ts, prompt: a.prompt ?? def.label, answer: a.answer, solution: a.solution ?? '', fixes: 0, lastRound: a.roundId };
+    }
+    return;
   }
   st.lastSeen = a.ts;
 

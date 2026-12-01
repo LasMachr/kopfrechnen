@@ -215,11 +215,13 @@ describe('Empfehlung Weiter', () => {
     for (const k of facts) attempts.push(att({ itemKey: k, levelId: '1.1', ts: ts++, correct: false }));
     const d = derive(attempts, []);
     const now = T0 + 20 * DAY;
-    // gestern nur gelernt: heute zuerst Wiederholen
-    expect(recommend(d, now, null, [], ['chapter', 'chapter']).plan[0].slot).toBe('review');
-    expect(recommend(d, now, null, [], ['chapter']).kind).not.toBe('chapter');
-    // zuletzt wiederholt: heute zuerst Lernen
-    expect(recommend(d, now, null, [], ['mixed', 'chapter']).plan[0].slot).toBe('learn');
+    // am letzten Übungstag nur gelernt: heute zuerst Wiederholen
+    expect(recommend(d, now, null, [], { lastDay: ['chapter', 'chapter'] }).plan[0].slot).toBe('review');
+    expect(recommend(d, now, null, [], { lastDay: ['chapter'] }).kind).not.toBe('chapter');
+    // am letzten Übungstag auch wiederholt: heute zuerst Lernen
+    expect(recommend(d, now, null, [], { lastDay: ['mixed', 'chapter'], lastReview: 'mixed' }).plan[0].slot).toBe('learn');
+    // Fehler-Runde und Mischrunde wechseln sich über Tage ab, auch wenn die letzte Wiederholung länger her ist
+    expect(recommend(d, now, null, [], { lastDay: ['chapter'], lastReview: 'mixed' }).kind).toBe('mistakes');
   });
 });
 
@@ -347,5 +349,38 @@ describe('Kapiteltest', () => {
     expect(canTest(d, ch2, [...base, ...test], now + DAY)).toBe(true);
     // weiter hinten liegende Kapitel sind nicht testbar
     expect(canTest(d, CHAPTERS[3], [...base, ...test], now)).toBe(false);
+  });
+
+  it('nicht bestandene Tests machen nichts geübt, führen nichts ein und füllen den Fehler-Ordner nicht mit Ungelerntem', () => {
+    const ch1 = CHAPTERS[0];
+    const t1 = runTest(ch1.id, [], T0, 2, 5);
+    const t2 = runTest(ch1.id, t1, T0 + DAY, 2, 6);
+    const all = [...t1, ...t2];
+    const d = derive(all, []);
+    expect(ch1.sections.some((s) => d.levels.get(s)!.everPracticed)).toBe(false);
+    expect(chapterOpen(d, CHAPTERS[1].id, T0 + 2 * DAY)).toBe(false);
+    expect([...d.items.values()].filter((st) => st.box > 0 || st.mistake).length).toBe(0);
+  });
+
+  it('per Test höchstens ein Kapitel pro Tag überspringen', () => {
+    const base = practice('1.A', T0);
+    const now = T0 + DAY;
+    const test = runTest(CHAPTERS[1].id, base, now, 0);
+    const all = [...base, ...test];
+    const d = derive(all, []);
+    // Kapitel 3 ist jetzt offen; das nächste gesperrte (Kapitel 4) heute nicht mehr testbar, morgen schon
+    const firstLocked = CHAPTERS.find((c) => !c.optional && !chapterOpen(d, c.id, now + 1000))!;
+    expect(canTest(d, firstLocked, all, now + 1000)).toBe(false);
+    expect(canTest(d, firstLocked, all, now + DAY)).toBe(true);
+  });
+
+  it('eine nach einem Absturz doppelt gespeicherte Aufgabe zählt nur einmal', () => {
+    const base = practice('1.A', T0);
+    const now = T0 + DAY;
+    const test = runTest(CHAPTERS[1].id, base, now, 2);
+    // 10 von 12 richtig; die letzte (richtige) Antwort steht doppelt drin
+    const dup = { ...test[test.length - 1], id: undefined, ts: test[test.length - 1].ts + 5 };
+    const d = derive([...base, ...test, dup], []);
+    expect(d.chapters.get(CHAPTERS[1].id)!.testPassedAt).toBeNull();
   });
 });

@@ -113,14 +113,16 @@ const facts22: [number, number][] = [
 ];
 
 function hint22(p: number, q: number): string {
-  if (q === 8) return `⅛ = 12,5 %, also ${p}/8 = ${p} ${M} 12,5 %`;
-  if (q === 6) return `1/6 ist die Hälfte von 1/3 (33,3 % ÷ 2)`;
-  if (q === 12) return `1/12 ist die Hälfte von 1/6 (≈ 8,3 %)`;
-  if (q === 3) return `1/3 ≈ 33,3 %`;
+  if (q === 8) return p === 1 ? `⅛ = 12,5 %` : `⅛ = 12,5 %, also ${p}/8 = ${p} ${M} 12,5 % = ${format(mul(r(p, 8), r(100)))} %`;
+  // Ziel immer zeigen: erst mit den ungerundeten Ziffern rechnen, dann runden (2/3 = 66,66… ≈ 66,7 %)
+  const target = `${p}/${q} = ${format(roundTo(mul(r(p, q), r(100)), 1))} %`;
+  if (q === 6) return `1/6 ist die Hälfte von 1/3 (33,33… % ÷ 2 = 16,66… %), also ${target.replace(' = ', ' ≈ ')}`;
+  if (q === 12) return `1/12 ist die Hälfte von 1/6 (8,33… %), also ${target.replace(' = ', ' ≈ ')}`;
+  if (q === 3) return `1/3 = 33,33… %, also ${target.replace(' = ', ' ≈ ')}`;
   if (q === 5) return `1/5 = 20 %, also ${p}/5 = ${p * 20} %`;
-  if (q === 4) return `1/4 = 25 %`;
-  if (q === 7) return `1/7 ≈ 14,3 % (auswendig)`;
-  if (q === 9) return `1/9 ≈ 11,1 % (auswendig)`;
+  if (q === 4) return `1/4 = 25 %, also ${target}`;
+  if (q === 7) return `1/7 ≈ 14,3 % (auswendig)${p > 1 ? `, also ${target.replace(' = ', ' ≈ ')}` : ''}`;
+  if (q === 9) return `1/9 ≈ 11,1 % (auswendig)${p > 1 ? `, also ${target.replace(' = ', ' ≈ ')}` : ''}`;
   return `${p}/${q} = ${format(mul(r(p, q), r(100)))} %`;
 }
 
@@ -336,7 +338,7 @@ const items27: ItemDef[] = [
     while (amount.d === 1);
     const small = mul(amount, r(p, 100));
     const res = mul(small, r(unit));
-    return base('2.7', '2.7.prozent-gross', `${p} % von ${fmt(amount)} ${unitName}`, res, [`Erst klein rechnen: ${p} % von ${fmt(amount)} = ${fmt(small)}`, `Dann ${unitName}: ${fmt(res)}`], [part(`${p} % von ${fmt(amount)}`, small), part(`${fmt(small)} ${unitName} als Zahl`, res)]);
+    return base('2.7', '2.7.prozent-gross', `${p} % von ${fmt(amount)} ${unitName}`, res, [`Erst klein rechnen: ${p} % von ${fmt(amount)} = ${fmt(small)}`, `Dann ${unitName}: ${fmt(res)}`], [part(`${p} % von ${fmt(amount)}`, small), part(`${fmt(small)} ${unitName} als Zahl`, res)], { note: 'als ganze Zahl ausgeschrieben' });
   }, T3),
   sub('2.7', 'division-gross', 'Große Zahlen teilen', '2.7-gross', 0, (rng, tier) => {
     // leicht: glattes Ergebnis in Hundertern, mittel: Vielfache von 50, schwer: zweistelliger Teiler
@@ -378,7 +380,7 @@ export const stage2: Level[] = [
       {
         id: '2.2-fakten',
         title: 'Drei Schreibweisen',
-        lines: ['Von ⅛ = 12,5 % aus alle Achtel ableiten.', '1/6 ist die Hälfte von 1/3 (33,3 % ÷ 2).', '1/12 ist die Hälfte von 1/6 (≈ 8,3 %).', '1/7 ≈ 14,3 %, 1/9 ≈ 11,1 % auswendig.'],
+        lines: ['Von ⅛ = 12,5 % aus alle Achtel ableiten.', '1/6 ist die Hälfte von 1/3: 33,33… % ÷ 2 ≈ 16,7 %.', '1/12 ist die Hälfte von 1/6: ≈ 8,3 %. Erst ungerundet rechnen, dann runden.', '1/7 ≈ 14,3 %, 1/9 ≈ 11,1 % auswendig.'],
         example: '2.2:3/8'
       }
     ]

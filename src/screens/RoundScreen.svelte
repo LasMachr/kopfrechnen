@@ -77,7 +77,8 @@
       finish();
       return;
     }
-    const limit = current?.task.timeLimitMs;
+    // Kapiteltest: ohne Zeitgrenze, auch bei Schätzaufgaben
+    const limit = isTest ? undefined : current?.task.timeLimitMs;
     if (phase === 'task' && limit) {
       const used = t - taskStart;
       taskLeft = Math.max(0, 1 - used / limit);
@@ -94,7 +95,7 @@
       lastTick = performance.now();
       if (Date.now() - hiddenAt > 30 * 60 * 1000 && phase !== 'end') {
         // nach 30 Minuten endet die Runde still
-        app.saveRound(null);
+        app.saveRound(null).catch(() => {});
         app.refresh();
         onexit();
       }
@@ -104,7 +105,7 @@
   function resumeRound() {
     paused = false;
     lastTick = performance.now();
-    if (phase === 'task' && current?.task.timeLimitMs) taskStart = performance.now();
+    if (phase === 'task' && !isTest && current?.task.timeLimitMs) taskStart = performance.now();
   }
 
   function loadNext() {
@@ -114,7 +115,6 @@
       cardId = step.cardId;
       cardNewLevel = !!round.data.pendingCardNewLevel;
       phase = 'card';
-      app.markCardsSeen([step.cardId]);
       return;
     }
     if (step.type === 'end') {
@@ -133,6 +133,8 @@
   }
 
   function cardDone() {
+    // erst als gesehen merken, wenn die Karte wirklich durch ist (wer vorher beendet, sieht sie wieder)
+    if (cardId) app.markCardsSeen([cardId]);
     round.cardDone();
     cardId = null;
     lastTick = performance.now();
@@ -192,8 +194,10 @@
     loadNext();
   }
 
+  let timeWasUp = $state(false);
   async function finish() {
     if (phase === 'end') return;
+    timeWasUp = !isTest && round.timeUp;
     phase = 'end';
     pending.forEach(clearTimeout);
     pending = [];
@@ -208,7 +212,9 @@
     app.refresh();
   }
 
+  let confirmEnd = $state(false);
   function endEarly() {
+    confirmEnd = false;
     if (round.data.results.length === 0) {
       // noch nichts beantwortet: ohne leere Zusammenfassung zurück
       phase = 'end';
@@ -246,7 +252,7 @@
 <div class="screen">
   {#if phase !== 'end'}
     <div class="topbar">
-      <button class="link" onclick={endEarly}>Beenden</button>
+      <button class="link" onclick={() => (isTest && round.data.results.length ? (confirmEnd = true) : endEarly())}>Beenden</button>
       <span class="focus muted">{modeLabel}</span>
       <div class="bar" aria-hidden="true"><div class="fill" style:width="{isTest ? Math.min(100, (taskCount / TEST_TASKS) * 100) : Math.min(100, (elapsed / ROUND_MS) * 100)}%"></div></div>
     </div>
@@ -263,10 +269,12 @@
   {:else if (phase === 'task' || phase === 'ok' || phase === 'bad') && current}
     <div class="task">
       <div class="prompt-area">
-        {#if current.task.timeLimitMs && phase === 'task'}
+        {#if !isTest && current.task.timeLimitMs && phase === 'task'}
           <div class="limit"><div class="limit-fill" style:width="{taskLeft * 100}%"></div></div>
         {/if}
         <div class="prompt" class:long={current.task.prompt.length > 18} class:verylong={current.task.prompt.length > 60}>{current.task.prompt}</div>
+        <!-- bei Tabellen steht der Hinweis (Einheit, Rundung) direkt unter der Frage, damit er sichtbar bleibt -->
+        {#if current.task.table && current.task.note}<div class="note">{current.task.note}</div>{/if}
         {#if current.task.table}
           <table class="mini">
             <thead><tr>{#each current.task.table.head as h}<th>{h}</th>{/each}</tr></thead>
@@ -275,7 +283,7 @@
             </tbody>
           </table>
         {/if}
-        {#if current.task.note}<div class="note">{current.task.note}</div>{/if}
+        {#if !current.task.table && current.task.note}<div class="note">{current.task.note}</div>{/if}
       </div>
 
       {#if phase === 'bad' && feedback}
@@ -313,7 +321,7 @@
         {:else}
           <AnswerBox value={input} state={phase === 'ok' ? 'ok' : 'idle'} />
           <div class="gap"></div>
-          <Keypad bind:value={input} showMinus={current.task.needsMinus} showFraction={current.task.needsFraction} showComma={current.task.kind !== 'fraction-reduced'} disabled={locked} onsubmit={() => submit()} />
+          <Keypad bind:value={input} showMinus={current.task.needsMinus} showFraction={current.task.needsFraction} showComma={current.task.kind !== 'fraction-reduced'} compact={!!current.task.table} disabled={locked} onsubmit={() => submit()} />
         {/if}
       {/if}
     </div>
@@ -335,9 +343,9 @@
       </div>
     {:else}
       <div class="end scroll">
-        <h1>{isTest ? (testPassed ? 'Test bestanden' : 'Test nicht bestanden') : 'Runde fertig'}</h1>
+        <h1>{isTest ? (testPassed ? 'Test bestanden' : 'Test nicht bestanden') : timeWasUp ? 'Zeit um, Runde fertig' : 'Runde fertig'}</h1>
         <p class="muted">{modeLabel}</p>
-        <p class="muted">{summary.count} Aufgaben, davon {summary.correct} richtig.</p>
+        <p class="muted">{summary.count} {summary.count === 1 ? 'Aufgabe' : 'Aufgaben'}, davon {summary.correct} richtig.</p>
         {#if isTest}
           <p>{testPassed ? 'Das Kapitel gilt als geübt, das nächste ist offen.' : summary.count < TEST_TASKS ? 'Der Test wurde vorzeitig beendet.' : `Zum Bestehen braucht es ${TEST_PASS} von ${TEST_TASKS}. Übe das Kapitel weiter, morgen geht der Test wieder.`}</p>
         {/if}
@@ -365,6 +373,17 @@
     {/if}
   {/if}
 
+  {#if confirmEnd && phase !== 'end'}
+    <div class="overlay">
+      <div class="card">
+        <p>Test jetzt beenden? Er zählt dann als nicht bestanden, und der nächste Versuch geht erst morgen.</p>
+        <button class="btn primary" onclick={() => (confirmEnd = false)}>Weitermachen</button>
+        <div class="gap"></div>
+        <button class="btn" onclick={endEarly}>Test beenden</button>
+      </div>
+    </div>
+  {/if}
+
   {#if paused && phase !== 'end'}
     <div class="overlay">
       <div class="card">
@@ -387,8 +406,14 @@
   .topbar {
     gap: 12px;
   }
+  .focus {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   .bar {
-    flex: 1;
+    flex: 1 0 48px;
     height: 4px;
     background: var(--surface-2);
     border-radius: 2px;
@@ -437,14 +462,14 @@
     font-size: clamp(1.05rem, 4.6vw, 1.3rem);
   }
   .mini {
-    margin-top: 12px;
+    margin-top: 8px;
     border-collapse: collapse;
     font-variant-numeric: tabular-nums;
-    font-size: 1rem;
+    font-size: 0.95rem;
   }
   .mini th,
   .mini td {
-    padding: 4px 12px;
+    padding: 2px 10px;
     border-bottom: 1px solid var(--surface-2);
     text-align: right;
   }

@@ -19,12 +19,12 @@ const items33: ItemDef[] = [
     let parts: number[];
     // Der größte Teil muss eindeutig sein, sonst ist „Größter Anteil?“ unklar (z. B. 3 : 3)
     do parts = tier === 0 ? [rng.int(1, 4), rng.int(2, 5)] : [rng.int(1, 3), rng.int(2, 5), rng.int(3, 7)];
-    while (tier < 2 && parts.filter((x) => x === Math.max(...parts)).length > 1);
+    while (tier < 2 ? parts.filter((x) => x === Math.max(...parts)).length > 1 : new Set(parts).size === 1);
     const sum = parts.reduce((a, b) => a + b, 0);
     const unit = tier === 2 ? rng.int(2, 9) * 1000 : rng.int(2, 12) * (tier === 0 ? 10 : 100);
     const total = sum * unit;
     const ask = tier === 2 ? rng.int(0, parts.length - 1) : parts.indexOf(Math.max(...parts));
-    const askText = tier === 2 ? `Anteil zu „${parts[ask]}“?` : 'Größter Anteil?';
+    const askText = tier === 2 ? `Wie viel entfällt auf den Teil „${parts[ask]}“?` : 'Größter Anteil?';
     const res = parts[ask] * unit;
     return base('3.3', '3.3.aufteilen', `${fmt(total)} im Verhältnis ${parts.join(' : ')}. ${askText}`, res, [`${parts.join(' + ')} = ${sum} Teile`, `1 Teil = ${fmt(total)} ${D} ${sum} = ${fmt(unit)}`, `${parts[ask]} Teile = ${fmt(res)}`], [
       part(`${parts.join(' + ')} (Teile)`, sum),
@@ -45,7 +45,7 @@ const items33: ItemDef[] = [
     return base('3.3', '3.3.proportional', `${a} ${thing[0]} kosten ${money(pa)}. Was kosten ${b} ${thing[1]}?`, pb, [`Auf 1: ${money(pa)} ${D} ${a} = ${money(unit)}`, `Mal ${b}: ${money(pb)}`], [
       part(`${fmt(pa)} ${D} ${a}`, unit),
       part(`${fmt(unit)} ${M} ${b}`, pb)
-    ], { note: 'in €' });
+    ], { note: 'in €', answerText: money(pb) });
   }, T3),
   sub('3.3', 'umgekehrt', 'Umgekehrt proportional', '3.3-dreisatz', 2, (rng, tier) => {
     // leicht: kleine Zahlen, mittel: bis 24 Stunden, schwer: größere Teams, auch halbe Stunden (7,5)
@@ -62,7 +62,7 @@ const items33: ItemDef[] = [
       [`Mit ${a} Pumpen ist ein Becken in ${t} Minuten leer.`, `Wie viele Minuten dauert es mit ${b} Pumpen?`, 'Pumpenminuten'],
       [`Ein Vorrat reicht für ${a} Personen ${t} Tage.`, `Wie viele Tage reicht er für ${b} Personen?`, 'Personentage']
     ]);
-    return base('3.3', '3.3.umgekehrt', `${story[0]} ${story[1]}`, res, [`${b > a ? 'Mehr' : 'Weniger'} ${story[2].includes('Personen') ? 'Personen' : 'Helfer'} heißt ${b > a ? 'weniger' : 'mehr'} Zeit: ${a} ${M} ${t} = ${total} ${story[2]}`, `${total} ${D} ${b} = ${fmt(res)}`], [
+    return base('3.3', '3.3.umgekehrt', `${story[0]} ${story[1]}`, res, [`${b > a ? 'Mehr' : 'Weniger'} ${story[2].includes('Personen') ? 'Personen' : story[2].includes('Pumpen') ? 'Pumpen' : 'Arbeiter'} heißt ${b > a ? 'weniger' : 'mehr'} Zeit: ${a} ${M} ${t} = ${total} ${story[2]}`, `${total} ${D} ${b} = ${fmt(res)}`], [
       part(`${a} ${M} ${t}`, total),
       part(`${total} ${D} ${b}`, res)
     ], { mistakes: [{ value: r(t * b, a), hint: 'Umgekehrt: mehr Helfer, weniger Zeit' }] });
@@ -98,14 +98,14 @@ const items44: ItemDef[] = [
       note = 'Noten von 1 bis 6';
     } else {
       // Punkte von 0 bis 100
-      const who = rng.pick(['Tests', 'Spielen', 'Monaten', 'Kunden-Umfragen']);
+      const [who, nextOne] = rng.pick([['Tests', 'der nächste'], ['Spielen', 'das nächste'], ['Monaten', 'der nächste'], ['Kundenumfragen', 'die nächste']]);
       do {
         n = byTier(tier, [rng.int(2, 4), rng.int(2, 6), rng.int(5, 12)]);
         avg = byTier(tier, [r(rng.int(10, 17) * 5), r(rng.int(50, 90)), r(rng.int(100, 180), 2)]);
         target = add(avg, r(rng.pick(byTier(tier, [[-10, -5, 5, 10], [-6, -5, -4, -3, -2, 2, 3, 4, 5, 6], [-4, -3, -2, -1, 1, 2, 3, 4]]))));
         need = rsub(mul(target, r(n + 1)), mul(avg, r(n)));
       } while (toNumber(need) < 1 || toNumber(need) > 100 || (tier === 2 && avg.d === 1));
-      text = `Nach ${n} ${who} liegt der Schnitt bei ${fmt(avg)} Punkten. Wie viele Punkte braucht der nächste für einen Schnitt von ${fmt(target)}?`;
+      text = `Nach ${n} ${who} liegt der Schnitt bei ${fmt(avg)} Punkten. Wie viele Punkte braucht ${nextOne} für einen Schnitt von ${fmt(target)}?`;
       note = 'Punkte';
     }
     const old = mul(avg, r(n));
@@ -659,13 +659,16 @@ const items28: ItemDef[] = [
     if (askInterest) steps.push(`Zinsen = ${fmt(v)} ${MINUS} ${fmt(amount)} = ${fmt(res)}`);
     return base('2.8', '2.8.zinseszins', `${fmt(amount)} ${what} ${p} % Zins, ${n} Jahre mit Zinseszins. ${askInterest ? 'Wie viel Zinsen insgesamt?' : 'Endbetrag?'}`, res, steps, askInterest ? [...parts, part('Zinsen', res)] : parts, {
       note: 'in €',
+      answerText: money(res),
       mistakes: [{ value: askInterest ? r((amount * p * n) / 100) : r(amount + (amount * p * n) / 100), hint: 'Zinseszins: Zinsen werden mitverzinst' }]
     });
   }, T3),
   sub('2.8', 'mehrjahr', 'Wachstum über mehrere Jahre', '2.8-zinseszins', 0, (rng, tier) => {
-    // leicht: 10, 20, 50 %; mittel: auch 5 und 25 %; schwer: drei Jahre
+    // leicht: 10, 20, 50 %; mittel: auch 5 und 25 %; schwer: drei Jahre (25 % höchstens einmal, sonst zu viele Stellen)
     const set = byTier(tier, [[10, 20, 50, -10, -20], [5, 10, 20, 25, 50, -10, -20], [10, 20, 25, 50, -10, -20, -50]]);
-    const ps = Array.from({ length: tier === 2 ? 3 : 2 }, () => rng.pick(set));
+    let ps: number[];
+    do ps = Array.from({ length: tier === 2 ? 3 : 2 }, () => rng.pick(set));
+    while (ps.filter((x) => x === 25).length > 1);
     const fs = ps.map((x) => r(100 + x, 100));
     const total = fs.reduce((a, b) => mul(a, b), r(1));
     const change = mul(rsub(total, r(1)), r(100));
@@ -682,7 +685,8 @@ const items28: ItemDef[] = [
   sub('2.8', 'verdopplung', '72er-Regel: Verdopplungszeit', '2.8-72er', 1, (rng, tier) => {
     // leicht: nur verdoppeln, mittel: auch vervierfachen, schwer: auch verachtfachen und halbieren
     const p = rng.pick(byTier(tier, [[2, 3, 4, 6, 8, 9, 12], [2, 3, 4, 6, 8, 9, 12, 18, 24], [2, 3, 4, 6, 8, 9, 12, 18, 24, 36]]));
-    const times = tier === 0 ? 1 : tier === 1 ? (rng.chance(0.3) ? 2 : 1) : rng.pick([1, 2, 3, 3, -1]);
+    // Halbieren nur bei kleinen Raten: dort passt die 72er-Regel gut, bei großen Rückgängen nicht
+    const times = tier === 0 ? 1 : tier === 1 ? (rng.chance(0.3) ? 2 : 1) : rng.pick(p <= 12 ? [1, 2, 3, 3, -1] : [1, 2, 3, 3]);
     if (times === -1) {
       const what = rng.pick(['Die Kaufkraft sinkt', 'Der Bestand schrumpft', 'Die Kundenzahl sinkt']);
       return base('2.8', '2.8.verdopplung', `${what} um ${p} % pro Jahr. Nach wie vielen Jahren hat ${what.startsWith('Die') ? 'sie' : 'er'} sich etwa halbiert?`, 72 / p, [`Halbieren geht mit der 72er-Regel genauso: 72 ${D} ${p} = ${72 / p} Jahre`], [part(`72 ${D} ${p}`, 72 / p)], { note: 'nach der 72er-Regel' });
@@ -751,11 +755,11 @@ const items28: ItemDef[] = [
   }, T3),
   sub('2.8', 'cagr', 'Wachstum pro Jahr (CAGR)', '2.8-cagr', 3, (rng, tier) => {
     // leicht: 2 Jahre, Endwert genau (100 → 121), mittel: 2 oder 3 Jahre gerundet (100 → 133), schwer: bis 5 Jahre, krumme Startwerte
-    let n: number, p: number, a: number, b: number, exact: number;
+    let n: number, p: number, a: number, b: number, exact: number, simpleAvg: number;
     do {
       if (tier === 0) {
         n = 2;
-        p = rng.pick([10, 20, 30, 50]);
+        p = rng.pick([30, 40, 50, 60]);
         a = rng.pick([100, 200, 300, 400, 500, 1000, 2000]);
       } else if (tier === 1) {
         n = rng.pick([2, 3]);
@@ -768,7 +772,9 @@ const items28: ItemDef[] = [
       }
       b = Math.round(a * (1 + p / 100) ** n);
       exact = ((b / a) ** (1 / n) - 1) * 100;
-    } while (Math.abs(p - exact) / exact > 0.05 || (tier === 0 && Math.abs(b - a * (1 + p / 100) ** n) > 1e-6));
+      // der typische Fehler (Gesamtwachstum ÷ Jahre) darf nicht in die 10-%-Toleranz fallen
+      simpleAvg = ((b - a) / a / n) * 100;
+    } while (Math.abs(p - exact) / exact > 0.05 || Math.abs(simpleAvg - exact) / exact <= 0.12 || (tier === 0 && Math.abs(b - a * (1 + p / 100) ** n) > 1e-6));
     // genau auf 0,1 (unter 10 % auf 0,01), Bewertung mit 10 % Toleranz
     const res = exact < 10 ? r(Math.round(exact * 100), 100) : r(Math.round(exact * 10), 10);
     const factor = roundTo(r(b, a), 2);
@@ -785,7 +791,7 @@ const items28: ItemDef[] = [
       `Nicht ${fmt(roundTo(r((b - a) * 100, a), 0))} % ${D} ${n}: das vergisst den Zinseszins`
     ], [part(`${fmt(b)} ${D} ${fmt(a)} (auf 2 Stellen)`, factor), part('Wachstum pro Jahr in %', p)], {
       kind: 'estimate',
-      answerText: `≈ ${fmt(res)} %`,
+      answerText: `≈ ${p} % (genau ${fmt(res)} %)`,
       note: 'in % pro Jahr, ungefähr',
       mistakes: Math.abs(toNumber(simple) - exact) / exact > 0.11 ? [{ value: simple, hint: 'Nicht einfach durch die Jahre teilen: Wachstum verzinst sich mit' }] : []
     });
@@ -838,7 +844,7 @@ const items35: ItemDef[] = [
     const unit = inMio ? 'Mio.' : 'Mrd.';
     const res = inMio ? perYear : div(perYear, r(1000));
     const shown = fmt(roundSig(res, 2));
-    const label = thing[0].replace('{n}', String(k)).replace('(n)', k > 1 ? 'n' : '').replace('(e)', k > 1 ? 'e' : '');
+    const label = thing[0].replace('{n}-mal', k === 1 ? 'einmal' : `${k}-mal`).replace('{n}', String(k)).replace('(n)', k > 1 ? 'n' : '').replace('(e)', k > 1 ? 'e' : '');
     return base('3.5', '3.5.menge', `${pop} Mio. Menschen, ${share} % ${label}. ${thing[2]} pro Jahr in ${unit}?`, res, [`${share} % von ${pop} Mio. = ${fmt(buyers)} Mio.`, `${fmt(buyers)} Mio. ${M} ${k} ${M} ${thing[1]} ≈ ${shown} ${unit}`, thing[1] === 365 ? '365 ≈ 400 macht das Überschlagen leichter (dann etwas abziehen)' : 'Einheiten mitschreiben, dann Nullen zählen'], [part('Menschen in Mio.', buyers), part(`${unit} pro Jahr`, res)], {
       kind: 'estimate',
       answerText: `≈ ${shown} ${unit}`,

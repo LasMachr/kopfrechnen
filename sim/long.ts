@@ -8,7 +8,7 @@
 import { Learner, PROFILES, rightText, wrongText, type Profile } from './simulate';
 import { DAY, dayKey, derive, TEST_TASKS } from '../src/lib/learn/derive';
 import { mistakeKeys, newRoundData, Round, ROUND_MS, roundsOnDay, type RoundMode } from '../src/lib/learn/round';
-import { canTest, chapterDone, recommend, roundsBeforeToday, todayRounds } from '../src/lib/progress';
+import { canTest, chapterDone, recommend, historyBefore, todayRounds } from '../src/lib/progress';
 import { chapterOpen } from '../src/lib/learn/derive';
 import { PlacementRun } from '../src/lib/learn/placement';
 import type { Attempt, Placement } from '../src/lib/learn/types';
@@ -136,7 +136,7 @@ export function runLong(profile: Profile, habit: Habit, policy: Policy, days: nu
     now = Math.max(now, START + day * DAY + habit.start(day, rng) * 60 * 1000);
     for (let ri = 0; ri < n; ri++) {
       let derived = derive(attempts, placements);
-      const rec = recommend(derived, now, lastChapter, todayRounds(attempts, now), roundsBeforeToday(attempts, now));
+      const rec = recommend(derived, now, lastChapter, todayRounds(attempts, now), historyBefore(attempts, now));
       if ((rec.kind === 'chapter' || rec.kind === 'deepen') && rec.chapter && !chapterOpen(derived, rec.chapter.id, now)) err(day, `Weiter schlägt gesperrtes Kapitel ${rec.chapter.id} vor`);
       let mode: RoundMode;
       if (rec.kind === 'mistakes') mode = { kind: 'mistakes' };

@@ -7,9 +7,11 @@
     showComma?: boolean;
     disabled?: boolean;
     okLabel?: string;
+    /** flachere Tasten, z. B. bei Tabellenaufgaben auf kleinen iPhones */
+    compact?: boolean;
     onsubmit: () => void;
   }
-  let { value = $bindable(), showMinus = false, showFraction = false, showComma = true, disabled = false, okLabel = 'OK', onsubmit }: Props = $props();
+  let { value = $bindable(), showMinus = false, showFraction = false, showComma = true, disabled = false, okLabel = 'OK', compact = false, onsubmit }: Props = $props();
 
   function press(key: string) {
     if (disabled) return;
@@ -48,7 +50,7 @@
   ];
 </script>
 
-<div class="pad" class:disabled>
+<div class="pad" class:compact class:disabled>
   {#each rows as row}
     {#each row as k}
       <button class="key" onpointerdown={(e) => { e.preventDefault(); press(k); }}>{k}</button>
@@ -88,6 +90,9 @@
     font-size: 1.6rem;
     font-weight: 500;
     font-variant-numeric: tabular-nums;
+  }
+  .compact .key {
+    height: clamp(44px, 6.6vh, 56px);
   }
   .key:active {
     background: var(--surface-2);

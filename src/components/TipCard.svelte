@@ -72,7 +72,7 @@
   }
 
   const finished = $derived(task !== null && partNo >= task.parts.length);
-  const needsFraction = $derived(task ? task.parts.some((p) => p.answer.d !== 1 && !isTerminating(p.answer.d)) : false);
+  const needsFraction = $derived(task ? !!task.needsFraction || task.parts.some((p) => p.answer.d !== 1 && !isTerminating(p.answer.d)) : false);
   const needsMinus = $derived(task ? task.parts.some((p) => p.answer.n < 0) : false);
   function isTerminating(d: number) {
     while (d % 2 === 0) d /= 2;

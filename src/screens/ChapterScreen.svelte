@@ -63,7 +63,7 @@
         rows.push({ label: it.label, acc, n: as.length, tier: st.tier, tiers: it.tiers ?? 0 });
       }
     }
-    return rows.sort((a, b) => a.acc - b.acc).slice(0, 5);
+    return rows.filter((r) => r.acc < 1).sort((a, b) => a.acc - b.acc).slice(0, 5);
   });
 
   /** Typische Fehler im Kapitel aus den gespeicherten falschen Antworten. */
@@ -148,7 +148,7 @@
       {/if}
       {#if testable}
         <div class="testbox">
-          <p class="small"><b>Kannst du das schon?</b> Im Kapiteltest kommen 12 Aufgaben aus allen Abschnitten, ohne Zeitdruck. Bei 11 richtigen gilt das Kapitel als geübt{lock ? ' und öffnet' : ''}, und das nächste öffnet sofort.</p>
+          <p class="small"><b>Kannst du das schon?</b> Im Kapiteltest kommen 12 Aufgaben aus allen Abschnitten, ohne Zeitlimit. Ab 11 richtigen gilt das Kapitel als geübt{lock ? ' (es öffnet dafür sofort)' : ''}, und das nächste öffnet gleich. Ein Versuch pro Tag.</p>
           <button class="btn" onclick={ontest}>Kapiteltest machen</button>
         </div>
       {:else if passedAt}
@@ -195,11 +195,11 @@
         {#each weakest as w}
           <div class="stat">
             <b>{w.label}</b>
-            <div class="small">{pct(w.acc)} richtig (letzte {w.n}){#if w.tiers} · Stufe {tierName[w.tier]}{/if}</div>
+            <div class="small">{pct(w.acc)} richtig (letzte {w.n}){#if w.tiers}{' · '}Stufe {tierName[w.tier]}{/if}</div>
           </div>
         {/each}
       {:else}
-        <p class="muted small">Noch zu wenig Antworten. Nach ein paar Runden steht hier, welche Aufgaben am wackligsten sind.</p>
+        <p class="muted small">Gerade nichts Wackliges. Hier stehen Aufgaben, die in den letzten Runden nicht immer richtig waren.</p>
       {/if}
       <h2>Typische Fehler</h2>
       {#if patterns.wrong}
@@ -253,6 +253,7 @@
   }
   .tabs button {
     flex: 1;
+    min-height: 40px;
     padding: 8px 4px;
     border-radius: 8px;
     font-weight: 500;

@@ -4,7 +4,7 @@
   import { CORE, OPTIONAL, chapterById, chapterNumber } from '../lib/chapters';
   import type { Chapter } from '../lib/chapters';
   import { currentSection, learnedLevels } from '../lib/learn/round';
-  import { chapterDone, chapterLock, chapterStarted, dayText, needsReview, recommend, roundsBeforeToday, sectionStatus, sureShare, todayRounds, upcomingChapter } from '../lib/progress';
+  import { chapterDone, chapterLock, chapterStarted, dayText, needsReview, recommend, historyBefore, sectionStatus, sureShare, todayRounds, upcomingChapter } from '../lib/progress';
   import { daysSinceBackup } from '../lib/store/backup';
   import { levelById } from '../lib/tasks';
 
@@ -30,14 +30,16 @@
   let now = $state(Date.now());
   const d = $derived(app.derived!);
   const today = $derived(todayRounds(app.attempts, now));
-  const rec = $derived(recommend(d, now, app.lastChapter, today, roundsBeforeToday(app.attempts, now)));
+  const rec = $derived(recommend(d, now, app.lastChapter, today, historyBefore(app.attempts, now)));
   const upcoming = $derived(upcomingChapter(d));
+  // viele Runden am Tag: nur die letzten 4 Schritte zeigen, der Rest als „+N“
+  const hiddenSteps = $derived(Math.max(0, rec.plan.length - 4));
   // Die Mischrunde wiederholt nur, was schon in einer Kapitelrunde gelernt wurde.
   const anyLearned = $derived(learnedLevels(d).size > 0);
   const coreDone = $derived(CORE.filter((c) => chapterDone(d, c)).length);
   const resumeLabel = $derived.by(() => {
     const m = app.resumable?.mode;
-    return m?.kind === 'chapter' ? (chapterById.get(m.chapter)?.name ?? '') : m?.kind === 'mistakes' ? 'Falsche Antworten' : 'Mischrunde';
+    return m?.kind === 'chapter' ? (chapterById.get(m.chapter)?.name ?? '') : m?.kind === 'test' ? `Kapiteltest · ${chapterById.get(m.chapter)?.name ?? ''}` : m?.kind === 'mistakes' ? 'Falsche Antworten' : 'Mischrunde';
   });
   const dateText = $derived(new Date(now).toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' }));
 
@@ -49,7 +51,7 @@
       const first = app.attempts.find((a) => a.kind === 'round');
       const usedFor = first ? (Date.now() - first.ts) / 86400000 : 0;
       backupReminder = days === null ? usedFor > 14 : days > 14;
-    });
+    }).catch(() => {});
     const onVisible = () => {
       if (document.hidden) return;
       now = Date.now();
@@ -139,7 +141,9 @@
     <div class="today">
       <span class="tlabel">Heute</span>
       <div class="steps">
-        {#each rec.plan as p, i}
+        {#if hiddenSteps}<span class="step done">+{hiddenSteps}</span>{/if}
+        {#each rec.plan.slice(hiddenSteps) as p, j}
+          {@const i = j + hiddenSteps}
           <span class="step" class:done={p.done} class:now={!p.done && i === today.length && !app.resumable}>
             {#if p.done}<svg viewBox="0 0 16 16" width="12" height="12"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" /></svg>{/if}
             {p.slot === 'learn' ? 'Lernen' : 'Wiederholen'}
@@ -152,8 +156,10 @@
         Für heute ist der Plan durch. Mehr geht immer, muss aber nicht.
       {:else if rec.kind === 'deepen' && upcoming}
         „{upcoming.chapter.name}“ öffnet {dayText(upcoming.at)}.
-      {:else}
+      {:else if rec.plan.some((p) => p.slot === 'review')}
         Lernen und Wiederholen wechseln sich ab.
+      {:else}
+        Erst lernen. Wiederholen kommt dazu, sobald es etwas zu wiederholen gibt.
       {/if}
     </p>
 
@@ -527,5 +533,10 @@
   }
   .bottom {
     height: 24px;
+  }
+  .shead.toggle {
+    min-height: 44px;
+    align-items: center;
+    margin-top: 16px;
   }
 </style>

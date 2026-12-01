@@ -7,9 +7,10 @@ Web-App fürs iPhone, um Kopfrechnen zu trainieren, mit Blick auf den HSG-Aufnah
 ## Was die App macht
 
 - 12 Pflichtkapitel in fester Reihenfolge (Plus & Minus bis Tabellen & Formeln), dazu 4 freiwillige Vertiefungen. Das nächste Kapitel öffnet, wenn das vorige geübt ist und seit seinem Start mindestens 4 Tage vergangen sind.
-- 3-Minuten-Runden mit harter Grenze: Kapitelrunde (Neues), Mischrunde (nur schon richtig Gelöstes, echt gemischt, etwa 70 % aus den zwei jüngsten Kapiteln) und Fehler-Runde (Ordner „Falsche Antworten“, eine Aufgabe verlässt ihn nach 2 richtigen Antworten).
-- „Weiter“ wechselt Lernen und Wiederholen ab und schlägt Vertiefen vor, wenn das nächste Kapitel noch wartet.
-- Bis zu 3 Schwierigkeitsstufen pro Aufgabentyp (hoch bei 9 von 10 richtig, runter bei höchstens 2 von 5).
+- Kapiteltest: 12 Aufgaben aus allen Abschnitten, ohne Zeitlimit. Ab 11 richtigen gilt das Kapitel als geübt und das nächste öffnet sofort. Ein Versuch pro Kapitel und Tag, per Test höchstens ein Kapitel pro Tag überspringen.
+- 3-Minuten-Runden mit harter Grenze: Kapitelrunde (Neues), Mischrunde (nur schon richtig Gelöstes, echt gemischt, etwa 70 % aus den zwei jüngsten Kapiteln) und Fehler-Runde (Ordner „Falsche Antworten“, eine Aufgabe verlässt ihn nach richtigen Antworten in 2 späteren Runden).
+- „Weiter“ wechselt Lernen und Wiederholen ab (gab es am letzten Übungstag kein Wiederholen, beginnt der Tag damit) und schlägt Vertiefen vor, wenn das nächste Kapitel noch wartet.
+- 3 Schwierigkeitsstufen pro Aufgabentyp (hoch bei 9 von 10 richtig, runter bei höchstens 2 von 5).
 - Antworten werden auf einem eigenen Zahlenfeld eingetippt, Schätzungen gelten innerhalb von 10 %.
 - Tipp-Karten mit geführten Beispielen, Fehler-Feedback in zwei Stufen, kurzer Einstufungstest beim ersten Start.
 - Kein Punktesystem: Fortschritt steht nur im Hintergrund (Kapitelseite, Fortschritt). Backup über das Teilen-Menü.

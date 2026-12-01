@@ -331,7 +331,8 @@ export class Round {
     const mastered = LEVELS.filter((l) => this.inMode(l) && this.derived.levels.get(l.id)!.mastered && !(this.mixed && l.id === lastLevel));
     if (mastered.length && d.masteredDone < d.masteredTarget && d.taskIndex >= 3 && this.rng.chance(0.12)) {
       const level = this.rng.pick(mastered);
-      const introduced = level.items.filter((it) => (this.derived.items.get(it.key)?.box ?? 0) > 0 && this.ok(it.key));
+      const askedFacts = new Set(d.results.filter((r) => itemByKey.get(r.key)?.type === 'fact').map((r) => r.key));
+      const introduced = level.items.filter((it) => (this.derived.items.get(it.key)?.box ?? 0) > 0 && !askedFacts.has(it.key) && this.ok(it.key));
       if (introduced.length) {
         const it = this.rng.pick(introduced);
         d.masteredDone++;
@@ -417,6 +418,20 @@ export class Round {
       const pick = this.pickMixed(dueLeft.filter(inGroup), practice.filter(inGroup), extra);
       if (pick && pick.key.slice(0, 3) !== lastLevel) return this.serve(pick.key, pick.first, pick.source);
       fallback ??= pick;
+    }
+    // Bleibt nur der Abschnitt von eben: lieber irgendeine schon gelöste Aufgabe aus einem anderen Abschnitt,
+    // die am längsten nicht dran war (auch wenn sie schon sitzt).
+    if (lastLevel && (!fallback || fallback.key.slice(0, 3) === lastLevel)) {
+      const asked = new Set(this.data.results.filter((r) => itemByKey.get(r.key)?.type === 'fact').map((r) => r.key));
+      const other: string[] = [];
+      for (const l of LEVELS) {
+        if (l.id === lastLevel || !this.inMode(l)) continue;
+        for (const it of l.items) if ((this.derived.items.get(it.key)?.box ?? 0) > 0 && !asked.has(it.key) && this.ok(it.key)) other.push(it.key);
+      }
+      if (other.length) {
+        other.sort((a, b) => this.derived.items.get(a)!.lastSeen - this.derived.items.get(b)!.lastSeen);
+        return this.serve(this.rng.pick(other.slice(0, 6)), false, 'extra');
+      }
     }
     if (fallback) return this.serve(fallback.key, fallback.first, fallback.source);
     return { type: 'end' };

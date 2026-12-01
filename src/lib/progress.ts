@@ -89,13 +89,24 @@ export function upcomingChapter(d: Derived, now = Date.now()): { chapter: Chapte
 export function canTest(d: Derived, c: Chapter, attempts: Attempt[], now = Date.now()): boolean {
   if (c.optional || chapterDone(d, c)) return false;
   const firstLocked = CORE.find((x) => !chapterOpen(d, x.id, now));
-  if (!chapterOpen(d, c.id, now) && firstLocked?.id !== c.id) return false;
+  if (!chapterOpen(d, c.id, now)) {
+    if (firstLocked?.id !== c.id) return false;
+    // Überspringen per Test: höchstens ein Kapitel pro Tag, damit nicht der ganze Plan an einem Tag aufgeht
+    const today = dayKey(now);
+    if ([...d.chapters.values()].some((s) => s.testPassedAt !== null && dayKey(s.testPassedAt) === today)) return false;
+  }
   return !testedToday(attempts, c.id, now);
 }
 
+/** Heute schon ein Kapiteltest für dieses Kapitel? Zählt der Tag, an dem der Test begonnen hat. */
 export function testedToday(attempts: Attempt[], chapter: number, now = Date.now()): boolean {
   const today = dayKey(now);
-  return attempts.some((a) => a.mode === 'test' && a.testChapter === chapter && dayKey(a.ts) === today);
+  const start = new Map<string, number>();
+  for (const a of attempts) {
+    if (a.mode !== 'test' || a.testChapter !== chapter) continue;
+    start.set(a.roundId, Math.min(start.get(a.roundId) ?? a.ts, a.ts));
+  }
+  return [...start.values()].some((ts) => dayKey(ts) === today);
 }
 
 /** Datum als „Montag, 7. Dezember“. */
@@ -139,18 +150,24 @@ export function todayRounds(attempts: Attempt[], now: number): string[] {
   return [...seen.values()].sort((x, y) => x.ts - y.ts).map((x) => x.mode);
 }
 
-/** Die letzten `n` Runden vor heute, älteste zuerst, als Modus. */
-export function roundsBeforeToday(attempts: Attempt[], now: number, n = 2): string[] {
+const slotOf = (mode: string): Slot => (mode === 'chapter' || mode === 'test' ? 'learn' : 'review');
+
+/** Was vor heute war: die Runden des letzten Übungstags (als Modus) und die letzte Wiederholungsrunde überhaupt. */
+export type History = { lastDay: string[]; lastReview?: string };
+
+export function historyBefore(attempts: Attempt[], now: number): History {
   const today = dayKey(now);
   const seen = new Map<string, { ts: number; mode: string }>();
   for (const a of attempts) {
     if (a.kind !== 'round' || dayKey(a.ts) >= today || seen.has(a.roundId)) continue;
     seen.set(a.roundId, { ts: a.ts, mode: a.mode ?? 'mixed' });
   }
-  return [...seen.values()].sort((x, y) => x.ts - y.ts).slice(-n).map((x) => x.mode);
+  const rounds = [...seen.values()].sort((x, y) => x.ts - y.ts);
+  if (!rounds.length) return { lastDay: [] };
+  const day = dayKey(rounds[rounds.length - 1].ts);
+  const lastReview = rounds.filter((r) => slotOf(r.mode) === 'review').pop()?.mode;
+  return { lastDay: rounds.filter((r) => dayKey(r.ts) === day).map((r) => r.mode), lastReview };
 }
-
-const slotOf = (mode: string): Slot => (mode === 'chapter' || mode === 'test' ? 'learn' : 'review');
 
 /** Kapitel zum Vertiefen: das zuletzt angefangene offene Kapitel, das noch nicht ganz sitzt. */
 export function deepenChapter(d: Derived, now: number): Chapter | null {
@@ -172,9 +189,9 @@ function nextSlot(learned: number, reviewed: number, canLearn: boolean, canRevie
  * erst Neues im Kapitel (frischer Kopf), dann Wiederholen, dann wieder Kapitel und so weiter.
  * Wiederholen ist die Mischrunde, jede zweite Wiederholung die Fehler-Runde, wenn der Ordner voll ist.
  * Wartet das nächste Kapitel noch, wird im zuletzt angefangenen Kapitel vertieft.
- * Waren die letzten beiden Runden vor heute nur Lernen, beginnt der Tag mit Wiederholen.
+ * Gab es am letzten Übungstag kein Wiederholen, beginnt der Tag mit Wiederholen.
  */
-export function recommend(d: Derived, now: number, lastChapter: number | null, today: string[] = [], before: string[] = []): Recommendation {
+export function recommend(d: Derived, now: number, lastChapter: number | null, today: string[] = [], before: History = { lastDay: [] }): Recommendation {
   const last = lastChapter ? chapterById.get(lastChapter) : undefined;
   const fresh = last && !last.optional && chapterOpen(d, last.id, now) && !chapterDone(d, last) ? last : nextChapter(d, now);
   const deepen = fresh ? null : deepenChapter(d, now);
@@ -185,13 +202,12 @@ export function recommend(d: Derived, now: number, lastChapter: number | null, t
   const canReview = anyLearned && (all.length >= REVIEW_MIN_DUE || mistakes >= MISTAKES_MIN);
 
   let learned = today.filter((m) => slotOf(m) === 'learn').length;
-  // Wer nur eine Runde am Tag macht, käme sonst nie zum Wiederholen: Waren die letzten Runden vor heute
-  // nur Lernen, beginnt der Tag mit Wiederholen.
-  if (!today.length && canReview && before.length && before.every((m) => slotOf(m) === 'learn')) learned++;
+  // Wer nur eine Runde am Tag macht, käme sonst nie zum Wiederholen: Gab es am letzten Übungstag
+  // kein Wiederholen, beginnt der Tag mit Wiederholen.
+  if (!today.length && canReview && before.lastDay.length && before.lastDay.every((m) => slotOf(m) === 'learn')) learned++;
   let reviewed = today.length - learned;
   // Mischrunde und Fehler-Runde wechseln sich auch über Tage hinweg ab
-  const reviews = [...before, ...today].filter((m) => slotOf(m) === 'review');
-  const lastReview = reviews[reviews.length - 1];
+  const lastReview = today.filter((m) => slotOf(m) === 'review').pop() ?? before.lastReview;
 
   const slot = nextSlot(learned, reviewed, canLearn, canReview);
   let kind: NextKind;

@@ -14,7 +14,7 @@
   import { chapterById } from './lib/chapters';
   import type { Chapter } from './lib/chapters';
   import { missingPrereqs } from './lib/progress';
-  import { resetAll } from './lib/store/backup';
+  import { resetAll, shareBackup } from './lib/store/backup';
   import type { RoundData, RoundMode } from './lib/learn/round';
 
   let resumeData = $state.raw<RoundData | null>(null);
@@ -50,6 +50,11 @@
     resumeData = resume ? app.resumable : null;
     roundMode = resume ? (app.resumable?.mode ?? { kind: 'mixed' }) : mode;
     roundFrom = app.screen === 'chapter' ? 'chapter' : app.screen === 'mistakes' ? 'mistakes' : 'home';
+    // fortgesetzter Kapiteltest: danach zurück zur Kapitelseite
+    if (resume && roundMode.kind === 'test') {
+      chapterId = roundMode.chapter;
+      roundFrom = 'chapter';
+    }
     roundKey++;
     app.screen = 'round';
   }
@@ -88,9 +93,30 @@
   }
 
   let confirmWipe = $state(false);
+  let errorNote = $state('');
   async function wipe() {
-    await resetAll();
+    try {
+      await resetAll();
+    } catch {
+      // Datenbank lässt sich nicht öffnen: direkt löschen
+      await new Promise((done) => {
+        try {
+          const r = indexedDB.deleteDatabase('kopfrechnen');
+          r.onsuccess = r.onerror = r.onblocked = () => done(null);
+        } catch {
+          done(null);
+        }
+      });
+    }
     location.reload();
+  }
+  async function rescue() {
+    try {
+      const r = await shareBackup();
+      errorNote = r === 'cancelled' ? '' : 'Sicherung erstellt.';
+    } catch {
+      errorNote = 'Sicherung ging leider nicht.';
+    }
   }
 
   const list = (cs: Chapter[]) => cs.map((c) => c.name).join(' und ');
@@ -100,9 +126,14 @@
   <div class="screen"><div class="scroll content">
     <h1>Die App konnte nicht starten</h1>
     <p>Deine Daten ließen sich nicht laden. Bitte die App einmal ganz schließen und neu öffnen.</p>
-    <p class="muted">Hilft das nicht, kannst du alles löschen und neu beginnen. Dabei geht der Fortschritt verloren.</p>
+    {#if app.needRefresh}
+      <button class="btn primary" onclick={() => app.updateSW?.(true)}>Neue Version laden</button>
+    {/if}
+    <p class="muted">Hilft das nicht, sichere zuerst deine Daten. Danach kannst du alles löschen und neu beginnen; die Sicherung lässt sich später unter Fortschritt wieder laden.</p>
+    <button class="btn" onclick={rescue}>Daten sichern</button>
+    {#if errorNote}<p class="muted">{errorNote}</p>{/if}
     {#if confirmWipe}
-      <button class="btn primary danger" onclick={wipe}>Ja, alles löschen</button>
+      <button class="btn primary" style:background="var(--bad)" onclick={wipe}>Ja, alles löschen</button>
     {:else}
       <button class="btn" onclick={() => (confirmWipe = true)}>Alles löschen …</button>
     {/if}

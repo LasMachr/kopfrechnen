@@ -66,7 +66,7 @@
 
 <div class="screen">
   <div class="topbar">
-    <button class="link" onclick={() => (confirmCancel = true)}>Abbrechen</button>
+    <button class="link" disabled={saving} onclick={() => { if (!saving) confirmCancel = true; }}>Abbrechen</button>
     <span class="muted">Einstufung</span>
     <div class="bar"><div class="fill" style:width="{progress * 100}%"></div></div>
   </div>
@@ -85,8 +85,8 @@
   {#if confirmCancel}
     <div class="overlay">
       <div class="card">
-        <p>Einstufung abbrechen? Die bisherigen Antworten werden nicht gespeichert.</p>
-        <button class="btn primary" onclick={oncancel}>Abbrechen</button>
+        <p>Einstufung abbrechen? Die bisherigen Antworten werden nicht gespeichert. Du kannst sie später unter „Fortschritt“ nachholen.</p>
+        <button class="btn primary" onclick={oncancel}>Einstufung beenden</button>
         <div class="gap"></div>
         <button class="btn" onclick={() => (confirmCancel = false)}>Weitermachen</button>
       </div>

@@ -21,7 +21,7 @@
   <div class="scroll content">
     {#if keys.length}
       <p class="muted small">Hier landet jede Aufgabe, die du falsch beantwortet hast. Sie bleibt, bis du sie {MISTAKE_FIXES}-mal richtig gelöst hast. Rechenwege kommen in der Fehler-Runde mit neuen Zahlen.</p>
-      <button class="btn primary big" onclick={onstart}>Fehler üben · 3 Minuten</button>
+      <button class="btn primary big" onclick={onstart}>Fehler üben · {keys.length} {keys.length === 1 ? 'Aufgabe' : 'Aufgaben'}</button>
       <div class="list">
         {#each keys as key}
           {@const st = d.items.get(key)!}

@@ -7,7 +7,7 @@
 import { derive, DAY, dayKey } from '../src/lib/learn/derive';
 import { newRoundData, Round, roundsOnDay } from '../src/lib/learn/round';
 import type { RoundMode } from '../src/lib/learn/round';
-import { recommend, roundsBeforeToday, todayRounds } from '../src/lib/progress';
+import { recommend, historyBefore, todayRounds } from '../src/lib/progress';
 import { PlacementRun } from '../src/lib/learn/placement';
 import type { Attempt, Placement, Derived } from '../src/lib/learn/types';
 import { createRng, type Rng } from '../src/lib/math/rng';
@@ -315,7 +315,7 @@ export function run(profile: Profile, habit: Habit, days: number, seed: number):
       const derived = derive(attempts, placements);
       const masteredBefore = new Set([...derived.levels.values()].filter((l) => l.mastered).map((l) => l.id));
       // wie in der App: „Weiter“ folgt der Empfehlung (Kapitelrunde, bei vielen Fälligen anderswo Mischrunde)
-      const advice = recommend(derived, now, null, todayRounds(attempts, now), roundsBeforeToday(attempts, now));
+      const advice = recommend(derived, now, null, todayRounds(attempts, now), historyBefore(attempts, now));
       const mode: RoundMode = advice.kind === 'mistakes' ? { kind: 'mistakes' } : advice.mixed || !advice.chapter ? { kind: "mixed" } : { kind: "chapter", chapter: advice.chapter.id };
       const data = newRoundData(derived, now, roundsOnDay(attempts, now), appRng, { seenCards, mode });
       const round = new Round(data, derived, appRng);
