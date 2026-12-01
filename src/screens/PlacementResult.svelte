@@ -14,7 +14,7 @@
   <div class="scroll content">
     <h1>Dein Ergebnis</h1>
     {#if !report || report.skipped}
-      <p class="muted">Du hast den Einstufungstest übersprungen. Du startest bei 1.1 mit Tipp-Karten.</p>
+      <p class="muted">Du hast den Einstufungstest übersprungen. Du startest mit Kapitel 1, mit Tipp-Karten.</p>
     {:else}
       <p class="muted">Der Test setzt nur Startpunkte. Gemeistert ist dadurch nichts, das zeigt sich in den nächsten Tagen.</p>
 
@@ -30,9 +30,6 @@
                 <div class="score">{s.correct} von {s.asked}</div>
               {:else}
                 <div class="muted small">nicht dran</div>
-              {/if}
-              {#if s.levelId !== '1.1'}
-                <div class="small" class:open={s.opened} class:muted={!s.opened}>{s.opened ? 'jetzt offen' : 'noch gesperrt'}</div>
               {/if}
             </div>
           </div>
@@ -106,10 +103,6 @@
   }
   .small {
     font-size: 0.85rem;
-  }
-  .open {
-    color: var(--ok);
-    font-weight: 600;
   }
   .card p {
     margin: 4px 0;

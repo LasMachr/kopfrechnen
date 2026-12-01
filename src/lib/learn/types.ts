@@ -19,8 +19,10 @@ export interface Attempt {
   solution?: string;
   /** erste Abfrage dieser Aufgabe in der Runde (keine Wiederholung, nicht gerade eingeführt). Für „Geübt“. Ältere Einträge haben das Feld nicht. */
   firstInRound?: boolean;
-  /** Kapitel- oder Mischrunde, nur zur Auswertung */
-  mode?: 'chapter' | 'mixed';
+  /** Rundenart. 'test' = Kapiteltest */
+  mode?: 'chapter' | 'mixed' | 'mistakes' | 'test';
+  /** beim Kapiteltest: welches Kapitel */
+  testChapter?: number;
 }
 
 export interface Placement {
@@ -43,6 +45,25 @@ export interface ItemState {
   lastSeen: number;
   /** Untertypen: letzte 10 erste Abfragen */
   recent: boolean[];
+  /** Schwierigkeitsstufe (0 = leicht). Nur Untertypen mit Stufen nutzen sie. */
+  tier: number;
+  /** Antworten auf der aktuellen Stufe, für Auf- und Abstieg */
+  tierLog: boolean[];
+  /** schon einmal richtig gelöst (nur dann kommt die Aufgabe in die Mischrunde) */
+  everCorrect: boolean;
+  /** im Ordner „Falsche Antworten“: die letzte falsche Antwort, bis die Aufgabe zweimal richtig war */
+  mistake: MistakeEntry | null;
+}
+
+export interface MistakeEntry {
+  ts: number;
+  prompt: string;
+  answer: string;
+  solution: string;
+  /** richtige Antworten seit dem Fehler (höchstens eine pro Runde, nicht in der Runde des Fehlers) */
+  fixes: number;
+  /** Runde, in der zuletzt ein Fehler oder eine zählende richtige Antwort war */
+  lastRound?: string;
 }
 
 export interface WindowEntry {
@@ -65,13 +86,28 @@ export interface LevelState {
   practiced: boolean;
   everPracticed: boolean;
   pwindow: boolean[];
-  /** in einer Kapitelrunde gelernt (nicht nur aus der Einstufung oder einer Mischrunde bekannt). Nur solche Abschnitte kommen in die Mischrunde. */
+  /** in einer Kapitelrunde gelernt (nicht nur aus der Einstufung, einer Mischrunde oder der ersten App-Version bekannt). Nur solche Abschnitte kommen in die Mischrunde. */
   studied: boolean;
+  /** Zeitpunkt der ersten Antwort in einer Kapitelrunde */
+  studiedSince: number | null;
+}
+
+export interface ChapterState {
+  /** Kapiteltest bestanden (Zeitpunkt), sonst null */
+  testPassedAt: number | null;
+  /** in einer Kapitelrunde angefangen */
+  studied: boolean;
+  /** erste Antwort in einer Kapitelrunde */
+  startedAt: number | null;
+  /** ab wann das Kapitel öffnet (0 = sofort), null = das vorige ist noch nicht „Geübt“ */
+  readyAt: number | null;
 }
 
 export interface Derived {
   items: Map<string, ItemState>;
   levels: Map<string, LevelState>;
+  /** pro Kapitel-ID */
+  chapters: Map<number, ChapterState>;
   baselineMs: number;
   placementDone: boolean;
 }

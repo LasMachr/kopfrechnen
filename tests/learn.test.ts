@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { applyAttempt, checkMastery, DAY, derive, isDue } from '../src/lib/learn/derive';
+import { chapterById } from '../src/lib/chapters';
 import { currentSection, newRoundData, Round, ROUND_MS } from '../src/lib/learn/round';
 import type { RoundMode } from '../src/lib/learn/round';
 import { recommend } from '../src/lib/progress';
@@ -94,11 +95,14 @@ function simulate(days: number, accuracy: number, seed = 1) {
   const summaries = [];
   for (let day = 0; day < days; day++) {
     now = T0 + day * DAY;
+    const today: string[] = [];
     for (let round = 0; round < 2; round++) {
       const derived = derive(attempts, placements);
       // folgt der Empfehlung der Startseite: „Weiter“
-      const rec = recommend(derived, now, null);
-      const mode: RoundMode = rec.mixed || !rec.chapter ? { kind: 'mixed' } : { kind: 'chapter', chapter: rec.chapter.id };
+      const rec = recommend(derived, now, null, today);
+      const mode: RoundMode =
+        rec.kind === 'mistakes' ? { kind: 'mistakes' } : rec.kind === 'mixed' || !rec.chapter ? { kind: 'mixed' } : { kind: 'chapter', chapter: rec.chapter.id };
+      today.push(mode.kind);
       const data = newRoundData(derived, now, round, rng, { mode });
       const r = new Round(data, derived, rng);
       let guard = 0;
@@ -150,7 +154,9 @@ describe('Runden', () => {
     expect(early.derived.levels.get('1.1')!.mastered).toBe(false);
     const sim = simulate(40, 0.97, 5);
     const l11 = sim.derived.levels.get('1.1')!;
-    expect(l11.everMastered).toBe(true);
+    expect(l11.everPracticed).toBe(true);
+    // ein Kapitel alle 4 Tage: nach 40 Tagen ist er weit im Plan
+    expect([...sim.derived.chapters.values()].filter((c) => c.startedAt !== null).length).toBeGreaterThanOrEqual(6);
     // danach geht es mit dem nächsten Kapitel weiter
     expect(sim.derived.levels.get('1.A')!.started).toBe(true);
   });
@@ -268,16 +274,21 @@ describe('Tipp-Karten, Kapitel- und Mischrunde', () => {
     const rng = createRng(4);
     const derived = derive([], []);
     const r = new Round(newRoundData(derived, T0, 0, rng, { mode: { kind: 'chapter', chapter: 3 } }), derived, rng);
+    const sections = chapterById.get(3)!.sections;
     let now = T0;
+    let firstTask = true;
     for (let i = 0; i < 60; i++) {
       const step = r.next();
       if (step.type === 'end') break;
       if (step.type === 'card') {
-        expect(step.cardId.startsWith('1.3')).toBe(true);
+        expect(sections.some((s) => step.cardId.startsWith(s))).toBe(true);
         r.cardDone();
         continue;
       }
-      expect(step.current.task.levelId).toBe('1.3');
+      // Neues beginnt im ersten Abschnitt. Ist er in der Runde geübt, darf der nächste Abschnitt dazukommen.
+      if (firstTask) expect(step.current.task.levelId).toBe('1.3');
+      firstTask = false;
+      expect(sections).toContain(step.current.task.levelId);
       now += 5000;
       const res = r.answer(format(step.current.task.answer, { group: false }), 2000, false, now);
       expect(res.attempt.kind).toBe('round');
@@ -342,7 +353,7 @@ describe('Kapitel und Status', () => {
     expect(isDue(st, T0 + 2 * DAY + 1000)).toBe(true);
   });
 
-  it('Mischrunde wird erst empfohlen, wenn außerhalb des Kapitels mehr als 20 fällig sind', () => {
+  it('Weiter wechselt ab: erst Kapitel, dann Mischrunde, dann wieder Kapitel', () => {
     const seeds: Record<string, number> = {};
     // 30 fällige Fakten im kleinen Einmaleins
     for (const it of levelById.get('1.1')!.items.slice(0, 30)) seeds[it.key] = 2;
@@ -350,15 +361,14 @@ describe('Kapitel und Status', () => {
     // Nur aus der Einstufung bekannt: zählt nicht für die Mischrunde
     const untouched = recommend(derive([], [placement]), T0 + 1000, 2);
     expect(untouched.dueElsewhere).toBe(0);
-    expect(untouched.mixed).toBe(false);
-    // Kapitel 1 wurde in einer Kapitelrunde angefangen
+    expect(untouched.kind).toBe('chapter');
+    // Kapitel 1 wurde in einer Kapitelrunde angefangen, viel ist fällig
     const d = derive([att({ itemKey: '1.1:2x2', ts: T0 + 10, first: false, mode: 'chapter' })], [placement]);
-    const inOwn = recommend(d, T0 + 1000, 1);
-    expect(inOwn.chapter!.id).toBe(1);
-    expect(inOwn.mixed).toBe(false);
-    const elsewhere = recommend(d, T0 + 1000, 2);
-    expect(elsewhere.chapter!.id).toBe(2);
-    expect(elsewhere.dueElsewhere).toBeGreaterThanOrEqual(30);
-    expect(elsewhere.mixed).toBe(true);
+    const first = recommend(d, T0 + 1000, 2);
+    expect(first.kind).toBe('chapter');
+    expect(first.dueElsewhere).toBeGreaterThanOrEqual(30);
+    expect(recommend(d, T0 + 1000, 2, ['chapter']).kind).toBe('mixed');
+    expect(recommend(d, T0 + 1000, 2, ['chapter', 'mixed']).kind).toBe('chapter');
+    expect(recommend(d, T0 + 1000, 2, ['chapter']).plan.map((p) => p.slot)).toEqual(['learn', 'review', 'learn']);
   });
 });

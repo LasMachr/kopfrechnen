@@ -10,16 +10,18 @@
   import RoundScreen from './screens/RoundScreen.svelte';
   import Progress from './screens/Progress.svelte';
   import PlacementResult from './screens/PlacementResult.svelte';
+  import MistakesScreen from './screens/MistakesScreen.svelte';
   import { chapterById } from './lib/chapters';
   import type { Chapter } from './lib/chapters';
   import { missingPrereqs } from './lib/progress';
+  import { resetAll, shareBackup } from './lib/store/backup';
   import type { RoundData, RoundMode } from './lib/learn/round';
 
   let resumeData = $state.raw<RoundData | null>(null);
   let roundKey = $state(0);
   let roundMode = $state.raw<RoundMode>({ kind: 'mixed' });
   let chapterId = $state(1);
-  let roundFrom = $state<'home' | 'chapter'>('home');
+  let roundFrom = $state<'home' | 'chapter' | 'mistakes'>('home');
   let prereq = $state.raw<{ chapter: Chapter; missing: Chapter[] } | null>(null);
 
   onMount(async () => {
@@ -35,14 +37,24 @@
       return;
     }
     app.persisted = await requestPersist();
-    await app.load();
-    app.screen = app.derived!.placementDone ? 'home' : 'welcome';
+    try {
+      await app.load();
+      app.screen = app.derived!.placementDone ? 'home' : 'welcome';
+    } catch (e) {
+      console.error(e);
+      app.screen = 'error';
+    }
   });
 
   function go(mode: RoundMode, resume = false) {
     resumeData = resume ? app.resumable : null;
     roundMode = resume ? (app.resumable?.mode ?? { kind: 'mixed' }) : mode;
-    roundFrom = app.screen === 'chapter' ? 'chapter' : 'home';
+    roundFrom = app.screen === 'chapter' ? 'chapter' : app.screen === 'mistakes' ? 'mistakes' : 'home';
+    // fortgesetzter Kapiteltest: danach zurück zur Kapitelseite
+    if (resume && roundMode.kind === 'test') {
+      chapterId = roundMode.chapter;
+      roundFrom = 'chapter';
+    }
     roundKey++;
     app.screen = 'round';
   }
@@ -72,7 +84,7 @@
   }
 
   function exitRound() {
-    app.screen = roundFrom === 'chapter' && roundMode.kind === 'chapter' ? 'chapter' : 'home';
+    app.screen = roundFrom === 'chapter' && (roundMode.kind === 'chapter' || roundMode.kind === 'test') ? 'chapter' : roundFrom === 'mistakes' ? 'mistakes' : 'home';
   }
 
   async function skipPlacement() {
@@ -80,15 +92,58 @@
     app.screen = 'home';
   }
 
+  let confirmWipe = $state(false);
+  let errorNote = $state('');
+  async function wipe() {
+    try {
+      await resetAll();
+    } catch {
+      // Datenbank lässt sich nicht öffnen: direkt löschen
+      await new Promise((done) => {
+        try {
+          const r = indexedDB.deleteDatabase('kopfrechnen');
+          r.onsuccess = r.onerror = r.onblocked = () => done(null);
+        } catch {
+          done(null);
+        }
+      });
+    }
+    location.reload();
+  }
+  async function rescue() {
+    try {
+      const r = await shareBackup();
+      errorNote = r === 'cancelled' ? '' : 'Sicherung erstellt.';
+    } catch {
+      errorNote = 'Sicherung ging leider nicht.';
+    }
+  }
+
   const list = (cs: Chapter[]) => cs.map((c) => c.name).join(' und ');
 </script>
 
-{#if app.screen === 'install'}
+{#if app.screen === 'error'}
+  <div class="screen"><div class="scroll content">
+    <h1>Die App konnte nicht starten</h1>
+    <p>Deine Daten ließen sich nicht laden. Bitte die App einmal ganz schließen und neu öffnen.</p>
+    {#if app.needRefresh}
+      <button class="btn primary" onclick={() => app.updateSW?.(true)}>Neue Version laden</button>
+    {/if}
+    <p class="muted">Hilft das nicht, sichere zuerst deine Daten. Danach kannst du alles löschen und neu beginnen; die Sicherung lässt sich später unter Fortschritt wieder laden.</p>
+    <button class="btn" onclick={rescue}>Daten sichern</button>
+    {#if errorNote}<p class="muted">{errorNote}</p>{/if}
+    {#if confirmWipe}
+      <button class="btn primary" style:background="var(--bad)" onclick={wipe}>Ja, alles löschen</button>
+    {:else}
+      <button class="btn" onclick={() => (confirmWipe = true)}>Alles löschen …</button>
+    {/if}
+  </div></div>
+{:else if app.screen === 'install'}
   <InstallGuide />
 {:else if app.screen === 'welcome'}
   <Welcome onstart={() => (app.screen = 'placement')} onskip={skipPlacement} />
 {:else if app.screen === 'placement'}
-  <PlacementScreen ondone={() => (app.screen = 'placement-result')} />
+  <PlacementScreen ondone={() => (app.screen = 'placement-result')} oncancel={() => (app.derived?.placementDone ? (app.screen = 'progress') : skipPlacement())} />
 {:else if app.screen === 'placement-result'}
   <PlacementResult onclose={() => (app.screen = 'home')} />
 {:else if app.screen === 'placement-review'}
@@ -100,9 +155,13 @@
     onresume={() => go({ kind: 'mixed' }, true)}
     onopen={openChapter}
     onprogress={() => (app.screen = 'progress')}
+    onmistakes={() => (app.screen = 'mistakes')}
+    onmistakesround={() => go({ kind: 'mistakes' })}
   />
+{:else if app.screen === 'mistakes'}
+  <MistakesScreen onback={() => (app.screen = 'home')} onstart={() => go({ kind: 'mistakes' })} />
 {:else if app.screen === 'chapter'}
-  <ChapterScreen id={chapterId} onback={() => (app.screen = 'home')} onstart={() => startChapter(chapterId)} />
+  <ChapterScreen id={chapterId} onback={() => (app.screen = 'home')} onstart={() => startChapter(chapterId)} ontest={() => go({ kind: 'test', chapter: chapterId })} />
 {:else if app.screen === 'round'}
   {#key roundKey}
     <RoundScreen resume={resumeData} mode={roundMode} onexit={exitRound} />

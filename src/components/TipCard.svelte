@@ -30,7 +30,7 @@
   }
 
   function newExample() {
-    task = itemByKey.get(card.example)!.make(rng);
+    task = itemByKey.get(card.example)!.make(rng, 0);
     partNo = 0;
     done = [];
     input = '';
@@ -72,7 +72,7 @@
   }
 
   const finished = $derived(task !== null && partNo >= task.parts.length);
-  const needsFraction = $derived(task ? task.parts.some((p) => p.answer.d !== 1 && !isTerminating(p.answer.d)) : false);
+  const needsFraction = $derived(task ? !!task.needsFraction || task.parts.some((p) => p.answer.d !== 1 && !isTerminating(p.answer.d)) : false);
   const needsMinus = $derived(task ? task.parts.some((p) => p.answer.n < 0) : false);
   function isTerminating(d: number) {
     while (d % 2 === 0) d /= 2;
@@ -106,7 +106,13 @@
 {:else if task}
   <div class="wrap">
     <div class="muted small">Beispiel {exampleNo + 1} von {EXAMPLES} · {card.title}</div>
-    <div class="prompt">{task.prompt}{#if task.note}<span class="note">{task.note}</span>{/if}</div>
+    <div class="prompt" class:long={task.prompt.length > 18} class:verylong={task.prompt.length > 60}>{task.prompt}{#if task.note}<span class="note">{task.note}</span>{/if}</div>
+    {#if task.table}
+      <table class="mini">
+        <thead><tr>{#each task.table.head as h}<th>{h}</th>{/each}</tr></thead>
+        <tbody>{#each task.table.rows as row}<tr>{#each row as cell}<td>{cell}</td>{/each}</tr>{/each}</tbody>
+      </table>
+    {/if}
     <div class="steps">
       {#each done as line}
         <div class="done">✓ {line}</div>
@@ -134,10 +140,29 @@
 {/if}
 
 <style>
+  .mini {
+    margin: 4px auto 8px;
+    border-collapse: collapse;
+    font-variant-numeric: tabular-nums;
+  }
+  .mini th,
+  .mini td {
+    padding: 3px 10px;
+    border-bottom: 1px solid var(--surface-2);
+    text-align: right;
+  }
+  .mini th:first-child,
+  .mini td:first-child {
+    text-align: left;
+  }
+  .mini th {
+    color: var(--muted);
+    font-weight: 500;
+  }
   .wrap {
     display: flex;
     flex-direction: column;
-    height: 100%;
+    min-height: 100%;
   }
   .announce {
     background: var(--accent);
@@ -174,6 +199,13 @@
     text-align: center;
     margin: 18px 0 10px;
     font-variant-numeric: tabular-nums;
+  }
+  .prompt.long {
+    font-size: clamp(1.25rem, 5.6vw, 1.6rem);
+    line-height: 1.3;
+  }
+  .prompt.verylong {
+    font-size: clamp(1.05rem, 4.6vw, 1.25rem);
   }
   .note {
     display: block;

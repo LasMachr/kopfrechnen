@@ -7,6 +7,7 @@
   --line: #dddcd6;
   --accent: #2f5d8a;
   --accent-text: #ffffff;
+  --accent-deep: #1f4468;
   --ok: #2e7d4f;
   --ok-bg: #e3f1e8;
   --bad: #b3412f;
@@ -35,6 +36,7 @@
     --line: #36373c;
     --accent: #7fb0e0;
     --accent-text: #0f1a26;
+    --accent-deep: #4f86bd;
     --ok: #7cc594;
     --ok-bg: #1e3326;
     --bad: #f0907d;
@@ -124,6 +126,7 @@ button {
   color: var(--accent);
   font-weight: 500;
   padding: 8px 0;
+  min-height: 44px;
 }
 
 .muted {

@@ -4,11 +4,14 @@
     value: string;
     showMinus?: boolean;
     showFraction?: boolean;
+    showComma?: boolean;
     disabled?: boolean;
     okLabel?: string;
+    /** flachere Tasten, z. B. bei Tabellenaufgaben auf kleinen iPhones */
+    compact?: boolean;
     onsubmit: () => void;
   }
-  let { value = $bindable(), showMinus = false, showFraction = false, disabled = false, okLabel = 'OK', onsubmit }: Props = $props();
+  let { value = $bindable(), showMinus = false, showFraction = false, showComma = true, disabled = false, okLabel = 'OK', compact = false, onsubmit }: Props = $props();
 
   function press(key: string) {
     if (disabled) return;
@@ -16,11 +19,11 @@
       value = value.slice(0, -1);
       return;
     }
-    if (value.length >= 12) return;
     if (key === '-') {
       value = value.startsWith('-') ? value.slice(1) : '-' + value;
       return;
     }
+    if (value.length >= 12) return;
     if (key === ',') {
       const lastPart = value.split('/').pop() ?? '';
       if (lastPart.includes(',') || value.includes('/')) return;
@@ -47,13 +50,17 @@
   ];
 </script>
 
-<div class="pad" class:disabled>
+<div class="pad" class:compact class:disabled>
   {#each rows as row}
     {#each row as k}
       <button class="key" onpointerdown={(e) => { e.preventDefault(); press(k); }}>{k}</button>
     {/each}
   {/each}
-  <button class="key" aria-label="Komma" onpointerdown={(e) => { e.preventDefault(); press(','); }}>,</button>
+  {#if showComma}
+    <button class="key" aria-label="Komma" onpointerdown={(e) => { e.preventDefault(); press(','); }}>,</button>
+  {:else}
+    <span></span>
+  {/if}
   <button class="key" onpointerdown={(e) => { e.preventDefault(); press('0'); }}>0</button>
   <button class="key fn" aria-label="Löschen" onpointerdown={(e) => { e.preventDefault(); press('del'); }}>⌫</button>
   {#if showMinus || showFraction}
@@ -83,6 +90,9 @@
     font-size: 1.6rem;
     font-weight: 500;
     font-variant-numeric: tabular-nums;
+  }
+  .compact .key {
+    height: clamp(44px, 6.6vh, 56px);
   }
   .key:active {
     background: var(--surface-2);

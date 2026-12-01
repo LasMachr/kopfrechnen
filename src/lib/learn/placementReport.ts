@@ -1,3 +1,4 @@
+import { chapterNumber } from '../chapters';
 import { nextChapter } from '../progress';
 import { itemByKey, levelById, LEVELS } from '../tasks';
 import { isDue } from './derive';
@@ -94,7 +95,7 @@ export function buildPlacementReport(p: Placement, attempts: Attempt[], derived:
   const due = [...derived.items.values()].filter((s) => itemByKey.has(s.key) && isDue(s, now)).length;
   if (due > 0) focus.push(`${due} Aufgaben kannst du schon. Sie kommen als Wiederholung, sobald du das jeweilige Kapitel übst.`);
   const next = nextChapter(derived);
-  if (next) focus.push(`Als Nächstes empfohlen: Kapitel ${next.id}, ${next.name}. Alle Kapitel sind offen, du kannst auch woanders anfangen.`);
+  if (next) focus.push(`Los geht es mit Kapitel ${chapterNumber.get(next.id)}, ${next.name}. Die Kapitel öffnen der Reihe nach: das nächste, sobald das vorige geübt ist, frühestens nach 4 Tagen.`);
 
   return {
     baselineSeconds: p.baselineMs / 1000,

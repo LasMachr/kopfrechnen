@@ -27,6 +27,10 @@ export interface Task {
   parts: Part[]; // für geführte Beispiele
   mistakes?: Mistake[];
   timeLimitMs?: number;
+  /** Antippen statt Eintippen: die Antwort ist der Index der richtigen Wahl */
+  choices?: string[];
+  /** kleine Tabelle unter der Aufgabe */
+  table?: { head: string[]; rows: string[][] };
 }
 
 export interface ItemDef {
@@ -35,7 +39,10 @@ export interface ItemDef {
   label: string; // für „Neu sicher: …“
   card: string; // ID der Tipp-Karte
   chunk: number; // Reihenfolge der Einführung
-  make(rng: Rng): Task;
+  /** Anzahl Schwierigkeitsstufen (fehlt = keine) */
+  tiers?: number;
+  /** tier: 0 = leicht. Ohne Angabe die schwerste Stufe. */
+  make(rng: Rng, tier?: number): Task;
 }
 
 export interface TipCard {
