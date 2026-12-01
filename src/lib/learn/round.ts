@@ -372,7 +372,7 @@ export class Round {
 
     // 8. Nichts fällig und nichts Neues: freies Üben mit eingeführten Fakten
     // zuerst die schwächsten, die in dieser Runde noch nicht dran waren; sonst irgendeine eingeführte, noch nicht gestellte
-    const asked = new Set(d.results.map((r) => r.key));
+    const asked = new Set(d.results.filter((r) => itemByKey.get(r.key)?.type === 'fact').map((r) => r.key));
     let extra = this.extraKeys((k) => !asked.has(k), 12);
     if (!extra.length) extra = [...this.derived.items.values()].filter((s) => s.box > 0 && this.allowed.has(s.key.slice(0, 3)) && !asked.has(s.key) && this.ok(s.key)).map((s) => s.key);
     if (!extra.length) extra = this.extraKeys();
@@ -410,7 +410,11 @@ export class Round {
     let fallback: ReturnType<Round['pickMixed']> = null;
     for (const wantRecent of groups) {
       const inGroup = (k: string) => recent.has(k.slice(0, 3)) === wantRecent;
-      const pick = this.pickMixed(dueLeft.filter(inGroup), practice.filter(inGroup), this.extraKeys(inGroup, 40));
+      // Fakten nicht doppelt in einer Runde (Rechenwege erzeugen jedes Mal eine neue Aufgabe)
+      const asked = new Set(this.data.results.filter((r) => itemByKey.get(r.key)?.type === 'fact').map((r) => r.key));
+      let extra = this.extraKeys((k) => inGroup(k) && !asked.has(k), 40);
+      if (!extra.length) extra = this.extraKeys(inGroup, 40);
+      const pick = this.pickMixed(dueLeft.filter(inGroup), practice.filter(inGroup), extra);
       if (pick && pick.key.slice(0, 3) !== lastLevel) return this.serve(pick.key, pick.first, pick.source);
       fallback ??= pick;
     }

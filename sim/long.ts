@@ -193,8 +193,9 @@ export function runLong(profile: Profile, habit: Habit, policy: Policy, days: nu
           if (mode.kind === 'test') testCount++;
           if (cur.source !== 'requeue' && cur.source !== 'intro' && cur.source !== 'new') {
             if (def.type === 'subtype') {
-              if (prompts.has(task.prompt)) { st.dupSubtype++; dupLog.set(`${mode.kind}:${cur.source}:${task.itemKey}`, (dupLog.get(`${mode.kind}:${cur.source}:${task.itemKey}`) ?? 0) + 1); }
-              prompts.add(task.prompt);
+              const sig = task.prompt + (task.table ? JSON.stringify(task.table.rows) : '');
+              if (prompts.has(sig)) { st.dupSubtype++; dupLog.set(`${mode.kind}:${cur.source}:${task.itemKey}`, (dupLog.get(`${mode.kind}:${cur.source}:${task.itemKey}`) ?? 0) + 1); }
+              prompts.add(sig);
             } else {
               if (facts.has(task.itemKey)) { st.dupFact++; dupLog.set(`${mode.kind}:${cur.source}:fact`, (dupLog.get(`${mode.kind}:${cur.source}:fact`) ?? 0) + 1); }
               facts.add(task.itemKey);
@@ -244,9 +245,10 @@ export function runLong(profile: Profile, habit: Habit, policy: Policy, days: nu
         const d2 = derive(attempts, placements);
         if (d2.chapters.get(mode.chapter)!.testPassedAt !== null) st.testPassed++;
       }
-      // Invariante: neu berechnet = Stand während der Runde
+      // Invariante: neu berechnet = Stand während der Runde (außer nach dem Kapiteltest: dessen Ergebnis
+      // rechnet erst die Neuberechnung ein, die App macht sie direkt nach der Runde)
       const fresh = derive(attempts, placements);
-      for (const [k, s] of round.derived.items) {
+      for (const [k, s] of mode.kind === 'test' ? [] : round.derived.items) {
         const f = fresh.items.get(k)!;
         if (f.box !== s.box || f.due !== s.due || f.tier !== s.tier || (f.mistake === null) !== (s.mistake === null)) {
           err(day, `Neuberechnung weicht ab bei ${k}`);
